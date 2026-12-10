@@ -1,0 +1,35 @@
+# Python caches & virtual environments
+__pycache__/
+*.py[cod]
+*$py.class
+*.pyo
+*.pyd
+.Python
+.venv/
+venv/
+env/
+*.egg-info/
+.pytest_cache/
+
+# PyInstaller build artifacts & compiled executables
+build/
+dist/
+win software/build/
+win software/dist/
+AuraStudio_Release/*.exe
+*.exe
+*.msi
+
+# Local runtime & user-generated files
+config.json
+plugins/
+*.log
+
+# IDE & OS files
+.vscode/
+.idea/
+.github/modernize/
+Thumbs.db
+Desktop.ini
+.DS_Store
+*.tmp

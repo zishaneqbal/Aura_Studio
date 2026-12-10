@@ -1,0 +1,70 @@
+"""Entry point for Aura Studio."""
+
+from __future__ import annotations
+
+import ctypes
+import sys
+
+from PySide6.QtWidgets import QApplication
+
+from aura_studio.config import load_config
+from aura_studio.effects import EffectEngine
+from aura_studio.hardware import RGBController
+from aura_studio.ui import AuraTrayIcon, MainWindow
+from aura_studio.ui.theme import create_aura_logo_icon
+
+
+def main() -> int:
+    try:
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("AuraStudio.RGBController.2")
+    except Exception:
+        pass
+
+    app = QApplication(sys.argv)
+    app.setApplicationName("Aura Studio")
+    app.setWindowIcon(create_aura_logo_icon())
+    app.setQuitOnLastWindowClosed(False)
+
+    cfg = load_config()
+    controller = RGBController()
+    engine = EffectEngine()
+    engine.start_sensors()
+
+    tray_holder: list[AuraTrayIcon] = []
+
+    def _sync_tray_profiles(names: list[str]) -> None:
+        if tray_holder:
+            tray_holder[0].rebuild_menu(names)
+
+    def _quit_app() -> None:
+        if tray_holder:
+            tray_holder[0].hide()
+        app.quit()
+
+    window = MainWindow(
+        config=cfg,
+        controller=controller,
+        engine=engine,
+        on_profiles_changed=_sync_tray_profiles,
+        on_exit_requested=_quit_app,
+    )
+
+    tray = AuraTrayIcon(
+        profiles=list(cfg.profiles.keys()),
+        on_show=lambda: (window.showNormal(), window.activateWindow()),
+        on_select_profile=window.select_profile_external,
+        on_set_brightness=window.set_brightness_external,
+        on_exit=lambda: (window.force_quit(), _quit_app()),
+    )
+    tray_holder.append(tray)
+    tray.show()
+
+    start_min = "--minimized" in sys.argv or cfg.start_minimized
+    if not start_min:
+        window.show()
+
+    return app.exec()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

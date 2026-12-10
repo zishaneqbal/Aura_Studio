@@ -1,0 +1,80 @@
+"""System health sensor: CPU load, GPU temp/load, and battery state (non-blocking)."""
+
+from __future__ import annotations
+
+import subprocess
+import threading
+import time
+from dataclasses import dataclass
+
+import psutil
+
+
+@dataclass
+class SystemStats:
+    cpu_percent: float = 0.0
+    gpu_temp: int = 45
+    gpu_load: int = 0
+    battery_percent: int = 100
+    power_plugged: bool = True
+
+
+class SystemStatsSensor:
+    """Polls CPU, NVIDIA GPU (via nvidia-smi), and battery asynchronously without blocking UI."""
+
+    def __init__(self, poll_interval: float = 1.5) -> None:
+        self.poll_interval = poll_interval
+        self._last_poll = 0.0
+        self._lock = threading.Lock()
+        self._stats = SystemStats()
+        self._polling = False
+
+    def get_stats(self) -> SystemStats:
+        now = time.monotonic()
+        if (now - self._last_poll) >= self.poll_interval and not self._polling:
+            self._last_poll = now
+            self._polling = True
+            t = threading.Thread(target=self._poll_bg, daemon=True)
+            t.start()
+        with self._lock:
+            return self._stats
+
+    def _poll_bg(self) -> None:
+        try:
+            cpu = psutil.cpu_percent(interval=None)
+            batt = psutil.sensors_battery()
+            batt_pct = int(batt.percent) if batt else 100
+            plugged = bool(batt.power_plugged) if batt else True
+            gpu_temp, gpu_load = self._query_nvidia()
+            with self._lock:
+                self._stats = SystemStats(
+                    cpu_percent=cpu,
+                    gpu_temp=gpu_temp,
+                    gpu_load=gpu_load,
+                    battery_percent=batt_pct,
+                    power_plugged=plugged,
+                )
+        finally:
+            self._polling = False
+
+    @staticmethod
+    def _query_nvidia() -> tuple[int, int]:
+        try:
+            creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+            out = subprocess.check_output(
+                [
+                    "nvidia-smi",
+                    "--query-gpu=temperature.gpu,utilization.gpu",
+                    "--format=csv,noheader,nounits",
+                ],
+                stderr=subprocess.DEVNULL,
+                timeout=0.8,
+                creationflags=creationflags,
+                text=True,
+            ).strip()
+            if out:
+                parts = [p.strip() for p in out.splitlines()[0].split(",")]
+                return int(float(parts[0])), int(float(parts[1]))
+        except Exception:
+            pass
+        return 45, 0

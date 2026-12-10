@@ -1,0 +1,353 @@
+"""Real-time lighting effect engine driving all connected RGB keyboards & live previews."""
+
+from __future__ import annotations
+
+import colorsys
+import math
+import time
+from dataclasses import dataclass, field
+from typing import Dict, List, Optional, Tuple
+
+from aura_studio.config import BRIGHTNESS_SCALES, MUSIC_PALETTES, Profile
+from aura_studio.sensors import (
+    AudioLoopbackSensor,
+    KeystrokeSensor,
+    ScreenAmbilightSensor,
+    SystemStatsSensor,
+    WallpaperSensor,
+)
+from aura_studio.sensors.audio_loopback import AudioMetrics
+from aura_studio.sensors.system_stats import SystemStats
+
+RGB = Tuple[int, int, int]
+
+
+def lerp_rgb(c1: RGB, c2: RGB, t: float) -> RGB:
+    t = max(0.0, min(1.0, t))
+    return (
+        int(c1[0] + (c2[0] - c1[0]) * t),
+        int(c1[1] + (c2[1] - c1[1]) * t),
+        int(c1[2] + (c2[2] - c1[2]) * t),
+    )
+
+
+def hsv_to_rgb(h: float, s: float, v: float) -> RGB:
+    r, g, b = colorsys.hsv_to_rgb(h % 1.0, max(0.0, min(1.0, s)), max(0.0, min(1.0, v)))
+    return (int(r * 255), int(g * 255), int(b * 255))
+
+
+def sample_palette(stops: List[RGB], t: float) -> RGB:
+    if not stops:
+        return (0, 212, 255)
+    if len(stops) == 1:
+        return stops[0]
+    t = max(0.0, min(1.0, t))
+    scaled = t * (len(stops) - 1)
+    idx = min(len(stops) - 2, int(scaled))
+    frac = scaled - idx
+    return lerp_rgb(stops[idx], stops[idx + 1], frac)
+
+
+@dataclass
+class EffectFrame:
+    zone_color: RGB = (0, 212, 255)
+    per_key_map: Dict[str, RGB] = field(default_factory=dict)
+    brightness: float = 1.0  # 0.0 .. 1.0
+    audio: Optional[AudioMetrics] = None
+    stats: Optional[SystemStats] = None
+    wallpaper_palette: List[RGB] = field(default_factory=list)
+
+
+# Logical key names for universal ANSI 75%/laptop keyboard layout (row, col) -> name
+KEYBOARD_KEY_ROWS: List[List[str]] = [
+    ["ESC", "F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10", "F11", "F12", "DEL"],
+    ["`", "1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "-", "=", "BACKSPACE"],
+    ["TAB", "Q", "W", "E", "R", "T", "Y", "U", "I", "O", "P", "[", "]", "\\"],
+    ["CAPS", "A", "S", "D", "F", "G", "H", "J", "K", "L", ";", "'", "ENTER"],
+    ["LSHIFT", "Z", "X", "C", "V", "B", "N", "M", ",", ".", "/", "RSHIFT", "UP"],
+    ["CTRL", "FN", "WIN", "ALT", "SPACE", "RALT", "RCTRL", "LEFT", "DOWN", "RIGHT"],
+]
+TUF_A15_KEY_ROWS = KEYBOARD_KEY_ROWS
+
+_KEY_WIDTH_UNITS: Dict[str, float] = {
+    "BACKSPACE": 2.0,
+    "TAB": 1.5,
+    "\\": 1.5,
+    "CAPS": 1.75,
+    "ENTER": 2.25,
+    "LSHIFT": 2.25,
+    "RSHIFT": 1.75,
+    "CTRL": 1.25,
+    "FN": 1.1,
+    "WIN": 1.1,
+    "ALT": 1.1,
+    "SPACE": 5.8,
+    "RALT": 1.1,
+    "RCTRL": 1.1,
+}
+
+
+def _build_key_x_positions() -> Dict[str, float]:
+    """Return normalized [0.0, 1.0] horizontal center for each key across the full keyboard."""
+    pos_map: Dict[str, float] = {}
+    for row in KEYBOARD_KEY_ROWS:
+        total = sum(_KEY_WIDTH_UNITS.get(k, 1.0) for k in row)
+        cursor = 0.0
+        for k in row:
+            w = _KEY_WIDTH_UNITS.get(k, 1.0)
+            pos_map[k] = (cursor + w * 0.5) / max(1.0, total)
+            cursor += w
+    return pos_map
+
+
+KEY_X_NORM: Dict[str, float] = _build_key_x_positions()
+
+
+class EffectEngine:
+    """Computes each RGB frame from active mode + live sensors."""
+
+    def __init__(self) -> None:
+        self.audio_sensor = AudioLoopbackSensor()
+        self.wallpaper_sensor = WallpaperSensor(poll_interval=3.5)
+        self.ambilight_sensor = ScreenAmbilightSensor()
+        self.stats_sensor = SystemStatsSensor(poll_interval=1.5)
+        self.key_sensor = KeystrokeSensor()
+
+        self._last_time = time.monotonic()
+        self._phase = 0.0
+        self._beat_flash = 0.0
+        self._music_wave: List[float] = [0.0] * 32
+        self._wave_accum: float = 0.0
+        self._smoothed_zone: RGB = (0, 212, 255)
+
+    def start_sensors(self) -> None:
+        self.audio_sensor.start()
+        self.key_sensor.start()
+
+    def stop_sensors(self) -> None:
+        self.audio_sensor.stop()
+        self.key_sensor.stop()
+        self.ambilight_sensor.close()
+
+    def compute_frame(self, profile: Profile) -> EffectFrame:
+        now = time.monotonic()
+        dt = min(0.25, max(0.0, now - self._last_time))
+        self._last_time = now
+
+        # Support both 1..100 speed and legacy 0..2 if passed directly in tests
+        raw_speed = int(profile.speed)
+        speed_pct = max(1, min(100, raw_speed))
+        speed_mult = 0.20 + (speed_pct / 100.0) * 3.0
+        self._phase += dt * speed_mult
+        t = self._phase
+
+        b_level = max(0, min(3, int(profile.brightness)))
+        brightness_scale = BRIGHTNESS_SCALES[b_level]
+
+        primary: RGB = (profile.color[0], profile.color[1], profile.color[2])
+        secondary: RGB = (profile.secondary_color[0], profile.secondary_color[1], profile.secondary_color[2])
+
+        mode = profile.mode
+        # Activate only the sensors needed for the current mode (low CPU & power)
+        self.audio_sensor.set_active(mode == "Music Rhythm")
+        self.key_sensor.set_active(mode == "Keystroke Reactive")
+        if mode != "Screen Ambilight":
+            self.ambilight_sensor.close()
+
+        audio = self.audio_sensor.get_metrics() if mode == "Music Rhythm" else None
+        stats = self.stats_sensor.get_stats() if mode == "System Health" else None
+        palette = self.wallpaper_sensor.get_palette(active=(mode == "Wallpaper Sync")) if mode == "Wallpaper Sync" else []
+
+        per_key: Dict[str, RGB] = {}
+        zone: RGB = primary
+
+        if mode == "Static":
+            zone = primary
+            for k, col in profile.per_key_colors.items():
+                if len(col) == 3:
+                    per_key[k] = (int(col[0]), int(col[1]), int(col[2]))
+
+        elif mode == "Breathing":
+            wave = 0.5 - 0.5 * math.cos(t * 2.2)
+            zone = lerp_rgb((0, 0, 0), primary, wave)
+
+        elif mode == "Color Cycle":
+            zone = hsv_to_rgb((t * 0.14) % 1.0, 1.0, 1.0)
+
+        elif mode == "Strobe":
+            on = (int(t * 4.5) % 2) == 0
+            zone = primary if on else (0, 0, 0)
+
+        elif mode == "Rainbow Wave":
+            zone = hsv_to_rgb((t * 0.26) % 1.0, 1.0, 1.0)
+            for row in KEYBOARD_KEY_ROWS:
+                n = max(1, len(row))
+                for idx, key in enumerate(row):
+                    hue = ((idx / n) * 0.85 + t * 0.30) % 1.0
+                    per_key[key] = hsv_to_rgb(hue, 1.0, 1.0)
+
+        elif mode == "Music Rhythm":
+            sens = max(0.3, min(3.0, profile.music_sensitivity))
+            decay_step = 0.05 + 0.12 * (speed_pct / 100.0)
+            if audio.is_beat:
+                self._beat_flash = 1.0
+            else:
+                self._beat_flash = max(0.0, self._beat_flash - decay_step)
+
+            stops = MUSIC_PALETTES.get(profile.music_palette, MUSIC_PALETTES["Rainbow"])
+            style = profile.music_style
+
+            # Determine beat/pulse injection at the left edge (0.0)
+            raw_energy = max(audio.bass, audio.energy) * sens
+            if raw_energy < 0.03 and not audio.is_beat:
+                raw_energy = 0.0
+
+            if style == "Bass Pulse":
+                inject = 1.0 if audio.is_beat else min(1.0, (audio.bass * sens * 2.2) ** 0.65)
+                if inject < 0.06:
+                    inject = 0.0
+            elif style == "Beat Flash":
+                inject = 1.0 if audio.is_beat else min(1.0, (self._beat_flash ** 0.65))
+                if inject < 0.05:
+                    inject = 0.0
+            else:  # Spectrum / Beat Flow
+                boosted = min(1.0, (raw_energy * 2.1) ** 0.6) if raw_energy > 0 else 0.0
+                inject = 1.0 if audio.is_beat else boosted
+
+            # Advance left-to-right beat wave buffer at ~38 bins/sec
+            self._wave_accum += max(dt, 0.008) * 38.0
+            steps = min(6, int(self._wave_accum))
+            if steps > 0:
+                self._wave_accum -= steps
+                for _ in range(steps):
+                    self._music_wave.pop()
+                    self._music_wave.insert(0, inject)
+            else:
+                self._music_wave[0] = max(self._music_wave[0], inject)
+
+            # Time-based decay (keeps waves bright across the full keyboard width)
+            decay_factor = max(0.0, 1.0 - max(dt, 0.008) * 1.4)
+            for i in range(len(self._music_wave)):
+                self._music_wave[i] *= decay_factor
+
+            # Zone color for 1-zone hardware follows beat & palette at full brightness
+            if profile.music_palette == "Rainbow":
+                zone_col = hsv_to_rgb((t * 0.26 + (0.20 if audio.is_beat else 0.0)) % 1.0, 1.0, 1.0)
+            else:
+                zone_col = sample_palette(stops, (t * 0.18 + (0.25 if audio.is_beat else 0.0)) % 1.0)
+            zone_lvl = min(1.0, max(inject, self._beat_flash) ** 0.55)
+            zone = lerp_rgb((4, 6, 12), zone_col, zone_lvl)
+
+            # Per-key rendering:
+            # - Spectrum: true 8-band vertical EQ
+            # - Bass Pulse: center-out radial bass shockwave & whole-keyboard thump
+            # - Beat Flash: left-to-right beat flow wave
+            n_bins = len(self._music_wave)
+            n_rows = max(1, len(KEYBOARD_KEY_ROWS))
+            is_rainbow = profile.music_palette == "Rainbow"
+            bass_lvl = min(1.0, max(1.0 if audio.is_beat else 0.0, (audio.bass * sens * 2.2) ** 0.55))
+
+            for r_idx, row in enumerate(KEYBOARD_KEY_ROWS):
+                row_thresh = ((n_rows - 1 - r_idx) / max(1, n_rows - 1)) * 0.82
+                y_norm = r_idx / max(1, n_rows - 1)
+                for key in row:
+                    x_norm = KEY_X_NORM.get(key, 0.5)
+                    if style == "Spectrum":
+                        f_idx = x_norm * 7.0
+                        b0 = min(7, int(f_idx))
+                        b1 = min(7, b0 + 1)
+                        frac = f_idx - b0
+                        raw_band = audio.bands[b0] * (1.0 - frac) + audio.bands[b1] * frac
+                        band_lvl = min(1.0, (raw_band * sens * 1.9) ** 0.55)
+                        if band_lvl <= row_thresh:
+                            lvl = 0.0
+                        else:
+                            lvl = min(1.0, (band_lvl - row_thresh) / 0.22)
+                    elif style == "Bass Pulse":
+                        # Radial distance from keyboard center (0.0 at center .. 1.0 at edges)
+                        dx = (x_norm - 0.5) * 2.0
+                        dy = (y_norm - 0.5) * 1.4
+                        dist = min(1.0, math.sqrt(dx * dx + dy * dy) / 1.25)
+                        # Expanding center-out pulse: center leads, edges follow with bass intensity
+                        pulse_reach = min(1.0, max(bass_lvl, self._beat_flash))
+                        edge_falloff = max(0.0, 1.0 - max(0.0, dist - pulse_reach * 0.85) * 2.2)
+                        lvl = min(1.0, pulse_reach * (0.45 + 0.55 * edge_falloff))
+                    else:  # Beat Flash (L -> R beat flow)
+                        pos = x_norm * (n_bins - 1)
+                        b0 = min(n_bins - 1, int(pos))
+                        b1 = min(n_bins - 1, b0 + 1)
+                        frac = pos - b0
+                        lvl = min(1.0, self._music_wave[b0] * (1.0 - frac) + self._music_wave[b1] * frac)
+
+                    if is_rainbow:
+                        col = hsv_to_rgb((x_norm * 0.85 + t * 0.25) % 1.0, 1.0, 1.0)
+                    else:
+                        col = sample_palette(stops, x_norm)
+                    per_key[key] = lerp_rgb((4, 6, 12), col, lvl)
+
+        elif mode == "Wallpaper Sync":
+            if len(palette) >= 2:
+                cycle = (t * 0.22) % len(palette)
+                idx_a = int(cycle) % len(palette)
+                idx_b = (idx_a + 1) % len(palette)
+                frac = cycle - int(cycle)
+                zone = lerp_rgb(palette[idx_a], palette[idx_b], frac)
+                for row in KEYBOARD_KEY_ROWS:
+                    for key in row:
+                        x_norm = KEY_X_NORM.get(key, 0.5)
+                        pos = (x_norm + t * 0.06) % 1.0
+                        per_key[key] = sample_palette(palette, pos)
+            else:
+                zone = palette[0] if palette else primary
+
+        elif mode == "Screen Ambilight":
+            eff_smooth = min(0.95, max(0.05, profile.ambilight_smoothing * (0.4 + 0.8 * (speed_pct / 100.0))))
+            zone = self.ambilight_sensor.sample(smoothing=eff_smooth)
+
+        elif mode == "System Health":
+            src = profile.health_source
+            if src == "Battery":
+                pct = stats.battery_percent / 100.0
+                zone = lerp_rgb(secondary, primary, pct)
+            elif src == "CPU Load":
+                frac = min(1.0, stats.cpu_percent / 100.0)
+                zone = lerp_rgb(primary, secondary, frac)
+            else:  # GPU Temp (40C cool -> 85C hot)
+                frac = max(0.0, min(1.0, (stats.gpu_temp - 40.0) / 45.0))
+                zone = lerp_rgb(primary, secondary, frac)
+
+        elif mode == "Keystroke Reactive":
+            eff_decay = max(180, int(profile.reactive_decay_ms * (1.5 - 0.7 * (speed_pct / 100.0))))
+            global_lvl, active_keys = self.key_sensor.get_activity(decay_ms=eff_decay)
+            base_dim = lerp_rgb((0, 0, 0), primary, 0.22)
+            # Hold peak flash briefly before decaying so taps pop clearly
+            g_flash = min(1.0, global_lvl * 1.5)
+            zone = lerp_rgb(base_dim, secondary, g_flash)
+            for row in KEYBOARD_KEY_ROWS:
+                for key in row:
+                    klvl = min(1.0, active_keys.get(key, 0.0) * 1.5)
+                    per_key[key] = lerp_rgb(base_dim, secondary, klvl)
+
+        # Smooth 1-zone transitions slightly for slow ambient modes, but keep reactive/beat modes instant
+        if mode not in ("Strobe", "Static", "Keystroke Reactive", "Music Rhythm"):
+            self._smoothed_zone = lerp_rgb(self._smoothed_zone, zone, 0.45)
+            zone = self._smoothed_zone
+        else:
+            self._smoothed_zone = zone
+
+        return EffectFrame(
+            zone_color=zone,
+            per_key_map=per_key,
+            brightness=brightness_scale,
+            audio=audio,
+            stats=stats,
+            wallpaper_palette=palette,
+        )
+
+    def frame_to_flat_list(self, frame: EffectFrame) -> List[RGB]:
+        """Flatten per-key map into ordered list for OpenRGB LED arrays."""
+        colors: List[RGB] = []
+        for row in KEYBOARD_KEY_ROWS:
+            for key in row:
+                colors.append(frame.per_key_map.get(key, frame.zone_color))
+        return colors

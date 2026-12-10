@@ -1,0 +1,131 @@
+<div align="center">
+
+# ✨ AURA STUDIO
+
+**Modern Liquid Glass RGB & Ambilight Studio for Windows 10 / 11**  
+*Control your laptop keyboard and external RGB keyboards in one lightweight app — no heavy OEM bloatware or third-party servers required.*
+
+[![Version](https://img.shields.io/badge/Version-v2.1.0-00D2FF?style=for-the-badge)](https://github.com/zishaneqbal/Aura_Studio/releases/latest)
+[![Platform](https://img.shields.io/badge/Platform-Windows%2010%20%2F%2011-00D2FF?style=for-the-badge&logo=windows11&logoColor=white)](https://github.com/zishaneqbal/Aura_Studio)
+[![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?style=for-the-badge&logo=python&logoColor=white)](https://python.org)
+[![UI](https://img.shields.io/badge/UI-PySide6%20Liquid%20Glass-7C5CFF?style=for-the-badge)](https://doc.qt.io/qtforpython-6/)
+[![Hardware](https://img.shields.io/badge/Hardware-Direct%20HID%20%26%20WMI-00E676?style=for-the-badge)](#universal-hardware-support)
+
+<br/>
+
+[![Download Installer](https://img.shields.io/badge/Download-AuraStudio__Setup.exe-00D2FF?style=for-the-badge&logo=windows&logoColor=071018)](https://github.com/zishaneqbal/Aura_Studio/releases/latest/download/AuraStudio_Setup.exe)
+[![Download Portable](https://img.shields.io/badge/Download-Portable%20.EXE-7C5CFF?style=for-the-badge&logo=files&logoColor=white)](https://github.com/zishaneqbal/Aura_Studio/releases/latest/download/AuraStudio.exe)
+[![GitHub Releases](https://img.shields.io/badge/GitHub-Latest%20Release-181717?style=for-the-badge&logo=github&logoColor=white)](https://github.com/zishaneqbal/Aura_Studio/releases/latest)
+
+</div>
+
+---
+
+## 🎯 Why Aura Studio?
+
+OEM lighting suites are often heavy, slow, and locked to a single brand. **Aura Studio** replaces them with a single, fast, battery-friendly Liquid Glass studio that unifies **built-in laptop backlights** and **external RGB keyboards** (USB, 2.4GHz wireless receivers, and Bluetooth) with real-time audio, screen, wallpaper, and system-health effects.
+
+---
+
+## ✨ Key Features
+
+- **💎 Liquid Glass UI/UX** — Frosted translucent cards, glossy controls, animated aurora backdrop, resizable layout, and a live interactive per-key keyboard preview.
+- **🎚️ Fixed 4-Step Hardware Brightness** — Clean `[Off, Low, Mid, Full]` control across all modes, capable of waking/turning off built-in backlights directly from the slider.
+- **⚡ Smooth & Battery-Friendly** — Non-blocking hardware I/O thread, on-demand sensors (sleeping at ~0% CPU when unused), battery-aware adaptive refresh (up to **144 Hz** on AC), and automatic screen-on continuous sync.
+- **🗂️ Profile Dropdown & System Tray** — Switch between `Default`, `Gaming`, `Chill`, `Cinema`, `Thermals`, and `Focus` (or create, duplicate, rename, and delete custom profiles) with Windows Auto-Start and tray controls.
+- **🔌 1-Click Hardware Plugin Downloader** — Automatically detects unsupported external keyboards and lets you download and hot-load their HID encoding in one click.
+
+---
+
+## 🎨 10 Real-Time Lighting Modes
+
+| Mode | Description |
+| :--- | :--- |
+| **Static** | Solid color or click-to-paint custom per-key colors directly on the preview |
+| **Breathing** | Smooth sine-wave pulse with adjustable `1-100%` speed |
+| **Color Cycle** | Full-spectrum hue rotation across all keys and zones |
+| **Strobe** | Crisp rhythmic flash with customizable speed |
+| **Rainbow Wave** | Pure HSV full-brightness spectrum flowing across the keyboard |
+| **Music Rhythm** | Real-time Windows WASAPI loopback FFT with **Spectrum** (8-band vertical EQ), **Bass Pulse** (center-out radial shockwave), **Beat Flash** (L→R beat wave), and **9 color palettes** (`Rainbow`, `Cool`, `Bright`, `Party`, `Cyberpunk`, `Sunset`, `Ocean`, `Aurora`, `Fire`) |
+| **Wallpaper Sync** | Extracts distinct vibrant colors from your Windows 11 desktop wallpaper |
+| **Screen Ambilight** | Real-time primary monitor color sampling with brightness normalization |
+| **System Health** | Dynamic color gradient driven by **GPU Temp**, **CPU Load**, or **Battery %** |
+| **Keystroke Reactive** | Instant `10 ms` global keypress flash and per-key ripple |
+
+---
+
+## 🖥️ Universal Hardware Support
+
+### Built-in Laptop Keyboards
+- **ASUS**: `ATKACPI` (`\\.\ATKACPI`), `AsusAtkWmi_WMNB`, and ASUS Aura HID (`0x0B05`)
+- **Samsung**: Galaxy Book / Odyssey WMI (`SABI` / `SamsungKeyboardBacklight`) & HID (`0x04E8`)
+- **Lenovo**: Legion / LOQ / IdeaPad / ThinkPad WMI & ITE RGB HID (`0x048D`)
+- **HP**: Omen / Victus / Pavilion `hpqBIntM` WMI & HP HID (`0x03F0`, `0x103C`)
+- **Acer**: Predator / Nitro `AcerGamingFunction` / `WMID_Gaming_RGB_KB` WMI
+- **MSI**: SteelSeries (`0x1038`) & Mystic Light (`0x1462`) HID
+- **Dell / Alienware**: AlienFX HID (`0x187C`, `0x0D62`)
+- **Razer Blade**: Razer HID (`0x1532`)
+- **Gigabyte / Clevo / Tongfang**: ITE RGB HID (`0x048D`)
+- **Windows 11 Built-in Dynamic Lighting**: Standard `HID LampArray` (`UsagePage 0x59`)
+
+### External RGB Keyboards (USB, 2.4GHz Receiver & Bluetooth)
+- **Native Direct HID** — `HID LampArray`, `QMK / VIA / VIAL`, `Portronics / BY Tech Hydra 10` (`0x258A:0x010C`), `Logitech HID++ 2.0`, `ASUS Aura`, `Razer Chroma`, `Corsair`, `SteelSeries`, and `HyperX`.
+- **1-Click Plugin Support** — Any other keyboard is detected with its transport (`USB`, `2.4GHz`, or `Bluetooth`) and can download its HID plugin in one click.
+
+---
+
+## 🚀 Getting Started
+
+### Option 1: Install on Windows (Recommended)
+1. **[Download AuraStudio_Setup.exe](https://github.com/zishaneqbal/Aura_Studio/releases/latest/download/AuraStudio_Setup.exe)** *(or from [GitHub Releases](https://github.com/zishaneqbal/Aura_Studio/releases/latest))*.
+2. Run the installer (creates Desktop & Start Menu shortcuts, optional Windows Auto-Start, and Add/Remove Programs uninstaller).
+
+### Option 2: Portable App
+- **[Download AuraStudio.exe](https://github.com/zishaneqbal/Aura_Studio/releases/latest/download/AuraStudio.exe)** and run it directly — no installation required.
+
+### Option 3: Run & Build from Source
+```powershell
+# 1. Create and activate virtual environment
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+
+# 2. Install dependencies
+pip install -r requirements.txt
+
+# 3. Launch Aura Studio
+python .\main.py
+
+# 4. Run unit & UI tests
+python -m unittest discover -s tests -v
+```
+
+To rebuild `AuraStudio.exe` and `AuraStudio_Setup.exe`:
+```powershell
+cd ".\win software"
+..\.venv\Scripts\python.exe .\build_package.py
+```
+
+> **Note:** On ASUS laptops, click **Run as Admin** in the top-right if `\\.\ATKACPI` requires administrator elevation on your BIOS version.
+
+---
+
+## 📁 Project Structure
+
+```text
+Keyboard/
+├── main.py                        # Application entry point & Win32 AppUserModelID setup
+├── requirements.txt               # Python dependencies
+├── aura_studio/
+│   ├── config.py                  # Profiles, palettes, brightness scales & config migration
+│   ├── effects/engine.py          # Real-time RGB & audio/sensor effect engine
+│   ├── hardware/
+│   │   ├── asus_acpi.py           # ASUS ATKACPI / WMI / Aura HID driver
+│   │   ├── universal_laptop.py    # Multi-brand laptop backlight & RGB backend
+│   │   ├── direct_hid.py          # Direct USB / 2.4GHz / Bluetooth HID & Hydra 10 protocol
+│   │   ├── plugin_manager.py      # 1-click hardware encoding & plugin downloader
+│   │   └── controller.py          # Async non-blocking hardware I/O coordinator
+│   ├── sensors/                   # WASAPI audio FFT, keystroke hook, ambilight, wallpaper, stats
+│   └── ui/                        # Liquid Glass theme, main window, keyboard preview, settings, tray
+├── tests/test_core.py             # Unit & offscreen UI tests
+└── win software/                  # PyInstaller specs, icon generator, GUI installer & build script
+```
