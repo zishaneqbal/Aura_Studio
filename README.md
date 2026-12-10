@@ -3,7 +3,7 @@
 # ✨ AURA STUDIO
 
 **Modern Liquid Glass RGB & Ambilight Studio for Windows 10 / 11**  
-*Control your laptop keyboard and external RGB keyboards in one lightweight app — no heavy OEM bloatware or third-party servers required.*
+*Control your laptop keyboard and external RGB keyboards in one lightweight app - no heavy OEM bloatware or third-party servers required.*
 
 [![Version](https://img.shields.io/badge/Version-v2.1.0-00D2FF?style=for-the-badge)](https://github.com/zishaneqbal/Aura_Studio/releases/latest)
 [![Platform](https://img.shields.io/badge/Platform-Windows%2010%20%2F%2011-00D2FF?style=for-the-badge&logo=windows11&logoColor=white)](https://github.com/zishaneqbal/Aura_Studio)
@@ -29,11 +29,11 @@ OEM lighting suites are often heavy, slow, and locked to a single brand. **Aura 
 
 ## ✨ Key Features
 
-- **💎 Liquid Glass UI/UX** — Frosted translucent cards, glossy controls, animated aurora backdrop, resizable layout, and a live interactive per-key keyboard preview.
-- **🎚️ Fixed 4-Step Hardware Brightness** — Clean `[Off, Low, Mid, Full]` control across all modes, capable of waking/turning off built-in backlights directly from the slider.
-- **⚡ Smooth & Battery-Friendly** — Non-blocking hardware I/O thread, on-demand sensors (sleeping at ~0% CPU when unused), battery-aware adaptive refresh (up to **144 Hz** on AC), and automatic screen-on continuous sync.
-- **🗂️ Profile Dropdown & System Tray** — Switch between `Default`, `Gaming`, `Chill`, `Cinema`, `Thermals`, and `Focus` (or create, duplicate, rename, and delete custom profiles) with Windows Auto-Start and tray controls.
-- **🔌 1-Click Hardware Plugin Downloader** — Automatically detects unsupported external keyboards and lets you download and hot-load their HID encoding in one click.
+- **💎 Liquid Glass UI/UX** - Frosted translucent cards, glossy controls, animated aurora backdrop, resizable layout, and a live interactive per-key keyboard preview.
+- **🎚️ Fixed 4-Step Hardware Brightness** - Clean `[Off, Low, Mid, Full]` control across all modes, capable of waking/turning off built-in backlights directly from the slider.
+- **⚡ Smooth & Battery-Friendly** - Non-blocking hardware I/O thread, on-demand sensors (sleeping at ~0% CPU when unused), battery-aware adaptive refresh (up to **144 Hz** on AC), and automatic screen-on continuous sync.
+- **🗂️ Profile Dropdown & System Tray** - Switch between `Default`, `Gaming`, `Chill`, `Cinema`, `Thermals`, and `Focus` (or create, duplicate, rename, and delete custom profiles) with Windows Auto-Start and tray controls.
+- **🔌 1-Click Hardware Plugin Downloader** - Automatically detects unsupported external keyboards and lets you download and hot-load their HID encoding in one click.
 
 ---
 
@@ -69,8 +69,8 @@ OEM lighting suites are often heavy, slow, and locked to a single brand. **Aura 
 - **Windows 11 Built-in Dynamic Lighting**: Standard `HID LampArray` (`UsagePage 0x59`)
 
 ### External RGB Keyboards (USB, 2.4GHz Receiver & Bluetooth)
-- **Native Direct HID** — `HID LampArray`, `QMK / VIA / VIAL`, `Portronics / BY Tech Hydra 10` (`0x258A:0x010C`), `Logitech HID++ 2.0`, `ASUS Aura`, `Razer Chroma`, `Corsair`, `SteelSeries`, and `HyperX`.
-- **1-Click Plugin Support** — Any other keyboard is detected with its transport (`USB`, `2.4GHz`, or `Bluetooth`) and can download its HID plugin in one click.
+- **Native Direct HID** - `HID LampArray`, `QMK / VIA / VIAL`, `Portronics / BY Tech Hydra 10` (`0x258A:0x010C`), `Logitech HID++ 2.0`, `ASUS Aura`, `Razer Chroma`, `Corsair`, `SteelSeries`, and `HyperX`.
+- **1-Click Plugin Support** - Any other keyboard is detected with its transport (`USB`, `2.4GHz`, or `Bluetooth`) and can download its HID plugin in one click.
 
 ---
 
@@ -81,7 +81,7 @@ OEM lighting suites are often heavy, slow, and locked to a single brand. **Aura 
 2. Run the installer (creates Desktop & Start Menu shortcuts, optional Windows Auto-Start, and Add/Remove Programs uninstaller).
 
 ### Option 2: Portable App
-- **[Download AuraStudio.exe](https://github.com/zishaneqbal/Aura_Studio/releases/latest/download/AuraStudio.exe)** and run it directly — no installation required.
+- **[Download AuraStudio.exe](https://github.com/zishaneqbal/Aura_Studio/releases/latest/download/AuraStudio.exe)** and run it directly - no installation required.
 
 ### Option 3: Run & Build from Source
 ```powershell
