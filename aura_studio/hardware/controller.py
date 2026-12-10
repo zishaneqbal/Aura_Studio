@@ -30,6 +30,8 @@ class RGBController:
         self._last_zone_color: Optional[RGB] = None
         self._last_mode: Optional[str] = None
         self._last_hw_brightness: Optional[int] = None
+        self._last_builtin_poll_brightness: Optional[int] = None
+        self._last_ext_poll_brightness: Optional[int] = None
         self.direct_hid.scan()
 
         # Non-blocking latest-frame-wins background worker for hardware I/O
@@ -79,6 +81,42 @@ class RGBController:
         else:
             parts.append("External: None")
         return "  •  ".join(parts)
+
+    def get_hardware_brightness(self) -> Optional[int]:
+        """Query hardware brightness (0..3) from built-in laptop or external keyboard, returning whichever changed."""
+        with self._lock:
+            builtin_lvl: Optional[int] = None
+            ext_lvl: Optional[int] = None
+
+            if self.device_target in ("all", "builtin") and self.asus.connected:
+                builtin_lvl = self.asus.get_brightness()
+            if self.device_target in ("all", "external"):
+                ext_lvl = self.direct_hid.get_brightness(self.disabled_devices)
+
+            if ext_lvl is not None:
+                if self._last_ext_poll_brightness is None:
+                    self._last_ext_poll_brightness = ext_lvl
+                elif ext_lvl != self._last_ext_poll_brightness:
+                    self._last_ext_poll_brightness = ext_lvl
+                    return ext_lvl
+
+            if builtin_lvl is not None:
+                if self._last_builtin_poll_brightness is None:
+                    self._last_builtin_poll_brightness = builtin_lvl
+                    return builtin_lvl
+                if builtin_lvl != self._last_builtin_poll_brightness:
+                    self._last_builtin_poll_brightness = builtin_lvl
+                    return builtin_lvl
+
+            return ext_lvl if ext_lvl is not None else builtin_lvl
+
+    def sync_brightness_cache(self, level: int) -> None:
+        """Update cached hardware brightness after an external/hotkey change."""
+        lvl = max(0, min(3, int(level)))
+        with self._lock:
+            self._last_hw_brightness = lvl
+            self._last_builtin_poll_brightness = lvl
+            self._last_ext_poll_brightness = lvl
 
     def set_brightness(self, level: int) -> bool:
         """Set built-in hardware brightness (0=Off, 1=Low, 2=Mid, 3=Full)."""

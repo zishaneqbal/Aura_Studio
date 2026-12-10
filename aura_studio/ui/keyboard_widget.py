@@ -8,25 +8,40 @@ from PySide6.QtCore import QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QPainter, QPen
 from PySide6.QtWidgets import QWidget
 
-from aura_studio.effects.engine import KEYBOARD_KEY_ROWS
+from aura_studio.effects.layouts import KEYBOARD_LAYOUTS, is_gap_token, key_unit_width
 
 RGB = Tuple[int, int, int]
 
-KEY_WIDTHS: Dict[str, float] = {
-    "BACKSPACE": 2.0,
-    "TAB": 1.5,
-    "\\": 1.5,
-    "CAPS": 1.75,
-    "ENTER": 2.25,
-    "LSHIFT": 2.25,
-    "RSHIFT": 1.75,
-    "CTRL": 1.25,
-    "FN": 1.1,
-    "WIN": 1.1,
-    "ALT": 1.1,
-    "SPACE": 5.8,
-    "RALT": 1.1,
-    "RCTRL": 1.1,
+# Friendly compact labels for numpad / modifier keys in preview
+_KEY_DISPLAY_LABELS: Dict[str, str] = {
+    "BACKSPACE": "BKSP",
+    "LSHIFT": "SHFT",
+    "RSHIFT": "SHFT",
+    "RCTRL": "CTRL",
+    "PRTSC": "PRTS",
+    "SCRLK": "SCRL",
+    "PAUSE": "PAUS",
+    "NLOCK": "NUM",
+    "NPENT": "ENT",
+    "NP/": "/",
+    "NP*": "*",
+    "NP-": "-",
+    "NP+": "+",
+    "NP.": ".",
+    "NP0": "0",
+    "NP1": "1",
+    "NP2": "2",
+    "NP3": "3",
+    "NP4": "4",
+    "NP5": "5",
+    "NP6": "6",
+    "NP7": "7",
+    "NP8": "8",
+    "NP9": "9",
+    "LEFT": "←",
+    "RIGHT": "→",
+    "UP": "↑",
+    "DOWN": "↓",
 }
 
 
@@ -44,7 +59,21 @@ class KeyboardWidget(QWidget):
         self._key_rects: List[Tuple[str, QRectF]] = []
         self._cached_size: Tuple[int, int] = (0, 0)
         self._per_key_editable: bool = False
+        self._layout_id: str = "75%"
         self._key_font = QFont("Segoe UI", 8, QFont.Bold)
+
+    @property
+    def layout_id(self) -> str:
+        return self._layout_id
+
+    def set_layout(self, layout_id: str) -> None:
+        if layout_id not in KEYBOARD_LAYOUTS or layout_id == self._layout_id:
+            return
+        self._layout_id = layout_id
+        self._cached_size = (0, 0)
+        pt = 7 if layout_id in ("96%", "100%") else 8
+        self._key_font = QFont("Segoe UI", pt, QFont.Bold)
+        self.update()
 
     def set_editable(self, editable: bool) -> None:
         self._per_key_editable = editable
@@ -72,22 +101,29 @@ class KeyboardWidget(QWidget):
         self._cached_size = (w, h)
         self._key_rects.clear()
         pad = 14.0
-        gap = 5.0
-        rows = KEYBOARD_KEY_ROWS
+        gap = 4.0 if self._layout_id in ("96%", "100%") else 5.0
+        spec = KEYBOARD_LAYOUTS.get(self._layout_id, KEYBOARD_LAYOUTS["75%"])
+        rows = spec.rows
+        overrides = spec.width_overrides
         num_rows = len(rows)
-        row_h = (h - pad * 2 - gap * (num_rows - 1)) / num_rows
+        row_h = (h - pad * 2 - gap * (num_rows - 1)) / max(1, num_rows)
+        inner_w = max(10.0, w - pad * 2)
 
+        tall_keys = {"NP+", "NPENT"} if self._layout_id in ("96%", "100%") else set()
         for r_idx, row in enumerate(rows):
-            total_units = sum(KEY_WIDTHS.get(k, 1.0) for k in row)
-            avail_w = w - pad * 2 - gap * (len(row) - 1)
-            unit_w = avail_w / max(1.0, total_units)
+            total_units = sum(key_unit_width(k, overrides) for k in row)
+            unit_w = inner_w / max(1.0, total_units)
 
             x = pad
             y = pad + r_idx * (row_h + gap)
             for key_name in row:
-                kw = unit_w * KEY_WIDTHS.get(key_name, 1.0)
-                self._key_rects.append((key_name, QRectF(x, y, kw, row_h)))
-                x += kw + gap
+                units = key_unit_width(key_name, overrides)
+                slot_w = unit_w * units
+                if not is_gap_token(key_name):
+                    kw = max(4.0, slot_w - gap)
+                    kh = (row_h * 2 + gap) if key_name in tall_keys else row_h
+                    self._key_rects.append((key_name, QRectF(x + gap * 0.5, y, kw, kh)))
+                x += slot_w
 
     def mousePressEvent(self, event) -> None:
         if not self._per_key_editable or event.button() != Qt.LeftButton:
@@ -135,5 +171,5 @@ class KeyboardWidget(QWidget):
             painter.drawRoundedRect(rect, 6, 6)
 
             painter.setPen(QColor(235, 242, 252, text_alpha))
-            label = key_name if len(key_name) <= 5 else key_name[:4]
+            label = _KEY_DISPLAY_LABELS.get(key_name, key_name if len(key_name) <= 5 else key_name[:4])
             painter.drawText(rect, Qt.AlignCenter, label)

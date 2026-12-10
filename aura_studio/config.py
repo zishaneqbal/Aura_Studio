@@ -33,6 +33,12 @@ DEFAULT_MODES = [
 ]
 
 RELEASE_NOTES: Dict[str, List[str]] = {
+    "2.2.0": [
+        "Added automatic keyboard size and structure detection (60%, 65%, 75%, TKL 80%, 96% / Laptop Numpad, and 100% Full-Size) via BIOS hardware identification, HID LampArray, and product matching, plus a manual layout override in Settings.",
+        "Live keyboard preview prioritizes your built-in laptop layout in All Devices mode while syncing all connected keyboards, and adapts to your external keyboard when External Only is selected.",
+        "Added universal brightness slider sync across built-in laptops and external keyboards when adjusting brightness via keyboard hardware buttons (Fn brightness keys / HID Consumer hotkeys).",
+        "Improved keycap alignment, 2u vertical numpad keys, and cluster spacing across compact, TKL, and numpad layouts.",
+    ],
     "2.1.0": [
         "Added a setting to automatically turn off keyboard lights when the screen turns off or the PC sleeps, and wake them back up when the screen turns on.",
         'Fixed an exit bug where closing the window with "Minimize to System Tray" unticked left a frozen tray icon behind.',
@@ -146,6 +152,7 @@ class AppConfig:
     auto_start: bool = False
     follow_screen_power: bool = True
     device_target: str = "all"  # all | builtin | external
+    preview_layout: str = "Auto"  # Auto | 60% | 65% | 75% | TKL | 96% | 100%
     disabled_devices: List[str] = field(default_factory=list)
     fps_limit: int = 30
     profiles: Dict[str, Profile] = field(default_factory=_default_profiles)
@@ -238,6 +245,7 @@ def load_config() -> AppConfig:
             auto_start=raw.get("auto_start", False),
             follow_screen_power=raw.get("follow_screen_power", True),
             device_target=target,
+            preview_layout=str(raw.get("preview_layout", "Auto")),
             disabled_devices=list(disabled),
             fps_limit=int(raw.get("fps_limit", 30)),
             profiles=profiles,

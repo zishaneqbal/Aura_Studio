@@ -160,6 +160,13 @@ class TestCore(unittest.TestCase):
         win.brightness_slider.setValue(2)
         self.assertEqual(cfg.profiles[cfg.active_profile].brightness, 2)
         self.assertEqual(win.brightness_val_lbl.text(), "Mid")
+        # Simulate hardware brightness key press (Fn+F2/F3)
+        win._last_ui_brightness_ts = 0.0
+        ctrl.get_hardware_brightness = lambda: 1
+        win._poll_hardware_brightness()
+        self.assertEqual(win.brightness_slider.value(), 1)
+        self.assertEqual(win.brightness_val_lbl.text(), "Low")
+        self.assertEqual(cfg.profiles[cfg.active_profile].brightness, 1)
         win.speed_slider.setValue(88)
         self.assertEqual(cfg.profiles[cfg.active_profile].speed, 88)
 
@@ -225,6 +232,67 @@ class TestCore(unittest.TestCase):
         win.close()
         self.assertEqual(exited, [True])
         app.processEvents()
+
+    def test_keyboard_layout_detection_and_preview(self) -> None:
+        from aura_studio.effects.layouts import KEYBOARD_LAYOUTS
+        from aura_studio.hardware.direct_hid import DirectHidDevice
+        from aura_studio.hardware.layout_detector import detect_keyboard_layout
+
+        hydra = DirectHidDevice(
+            path=b"hydra",
+            name="BY Tech Hydra 10",
+            protocol="hydra10",
+            transport="USB",
+            vendor_id=0x258A,
+            product_id=0x010C,
+            led_count=68,
+        )
+        # All-devices target gives priority to built-in keyboard for live preview
+        res_all = detect_keyboard_layout("all", [hydra], [], manufacturer="ASUSTeK", laptop_model="ASUS TUF Gaming A15")
+        self.assertEqual(res_all.layout_id, "96%")
+        self.assertEqual(res_all.source, "builtin")
+
+        # External-only target shows external Hydra 10 (68-key) -> 65%
+        res = detect_keyboard_layout("external", [hydra], [], manufacturer="ASUSTeK", laptop_model="ASUS TUF Gaming A15")
+        self.assertEqual(res.layout_id, "65%")
+        self.assertEqual(res.source, "external")
+
+        # LampArray 87-LED -> TKL
+        lamp_tkl = DirectHidDevice(
+            path=b"lamp",
+            name="Custom Keyboard",
+            protocol="lamparray",
+            transport="USB",
+            vendor_id=0x1234,
+            product_id=0x5678,
+            led_count=87,
+        )
+        res_tkl = detect_keyboard_layout("external", [lamp_tkl], [])
+        self.assertEqual(res_tkl.layout_id, "TKL")
+
+        # Disabled external -> falls back to built-in 15" laptop -> 96%
+        res_builtin = detect_keyboard_layout(
+            "all",
+            [hydra],
+            ["BY Tech Hydra 10"],
+            manufacturer="ASUSTeK",
+            laptop_model="ASUS TUF Gaming A15",
+        )
+        self.assertEqual(res_builtin.layout_id, "96%")
+        self.assertEqual(res_builtin.source, "builtin")
+
+        # 14" compact laptop -> 75%
+        res_14 = detect_keyboard_layout("builtin", [], [], manufacturer="ASUSTeK", laptop_model="ROG Zephyrus G14")
+        self.assertEqual(res_14.layout_id, "75%")
+
+        # EffectEngine renders all keys of selected layout
+        engine = EffectEngine()
+        engine.set_layout("100%")
+        p = Profile(mode="Rainbow Wave")
+        frame = engine.compute_frame(p)
+        self.assertIn("NP0", frame.per_key_map)
+        self.assertIn("PRTSC", frame.per_key_map)
+        self.assertEqual(len(KEYBOARD_LAYOUTS), 6)
 
 
 if __name__ == "__main__":

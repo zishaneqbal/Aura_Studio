@@ -202,6 +202,26 @@ class SettingsDialog(QDialog):
         fps_row.addStretch()
         c_lay.addLayout(fps_row)
 
+        layout_row = QHBoxLayout()
+        layout_row.addWidget(QLabel("Preview Keyboard Layout:"))
+        self.layout_combo = QComboBox()
+        self.layout_combo.addItem("Auto-Detect (Recommended)", "Auto")
+        for lid, lbl in (
+            ("60%", "60% Mini (61-Key)"),
+            ("65%", "65% Compact (68-Key)"),
+            ("75%", "75% Compact (84-Key)"),
+            ("TKL", "TKL 80% (87-Key)"),
+            ("96%", "96% / Laptop Numpad (100-Key)"),
+            ("100%", "Full-Size 100% (104-Key)"),
+        ):
+            self.layout_combo.addItem(lbl, lid)
+        l_idx = max(0, self.layout_combo.findData(self.cfg.preview_layout))
+        self.layout_combo.setCurrentIndex(l_idx)
+        self.layout_combo.currentIndexChanged.connect(self._on_layout_combo_changed)
+        layout_row.addWidget(self.layout_combo)
+        layout_row.addStretch()
+        c_lay.addLayout(layout_row)
+
         c_lay.addStretch()
         lay.addWidget(card)
         return tab
@@ -323,3 +343,11 @@ class SettingsDialog(QDialog):
             save_config(self.cfg)
             if self._on_fps_changed:
                 self._on_fps_changed(int(fps))
+
+    def _on_layout_combo_changed(self) -> None:
+        lid = self.layout_combo.currentData()
+        if lid:
+            self.cfg.preview_layout = str(lid)
+            save_config(self.cfg)
+            if self._on_status_changed:
+                self._on_status_changed()

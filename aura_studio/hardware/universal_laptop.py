@@ -22,7 +22,18 @@ from .asus_acpi import AsusAcpiBackend
 
 
 def get_laptop_manufacturer() -> str:
-    """Return the system manufacturer string via WMI (empty if unavailable)."""
+    """Return the system manufacturer string via Windows Registry (with WMI fallback)."""
+    try:
+        import winreg
+
+        with winreg.OpenKey(
+            winreg.HKEY_LOCAL_MACHINE, r"HARDWARE\DESCRIPTION\System\BIOS"
+        ) as key:
+            val, _ = winreg.QueryValueEx(key, "SystemManufacturer")
+            if isinstance(val, str) and val.strip():
+                return val.strip()
+    except Exception:
+        pass
     try:
         import win32com.client  # type: ignore
 
@@ -196,6 +207,49 @@ class UniversalLaptopBackend:
         except Exception as exc:
             self._last_error = f"Laptop HID probe: {exc}"
         return False
+
+    def get_brightness(self) -> Optional[int]:
+        """Read current built-in laptop keyboard backlight brightness (0..3) if supported."""
+        if self._asus.connected:
+            return self._asus.get_brightness()
+
+        if self._hid_dev:
+            try:
+                if self._hid_proto == "ITE RGB":
+                    rep = self._hid_dev.get_feature_report(0x09, 8)
+                    if rep and len(rep) >= 3:
+                        raw = int(rep[2])
+                        if raw <= 2:
+                            return 0
+                        if raw <= 20:
+                            return 1
+                        if raw <= 38:
+                            return 2
+                        return 3
+                elif self._hid_proto == "Samsung Backlight":
+                    rep = self._hid_dev.get_feature_report(0x00, 8)
+                    if rep and len(rep) >= 3:
+                        return max(0, min(3, int(rep[2]) & 0x03))
+            except Exception:
+                pass
+
+        if self._wmi_obj:
+            try:
+                method_map = {
+                    "Lenovo": ("GetKeyboardBackLightStatus", "GetBacklightLevel", "GetKeyboardBacklight", "GetBacklightState"),
+                    "Acer": ("GetGamingKBBacklight", "GetKeyboardBacklight", "GetBacklightLevel"),
+                    "HP": ("GetKeyboardBacklight", "GetBacklightLevel"),
+                    "Samsung": ("GetKeyboardBacklight", "GetBacklightLevel", "GetBrightness"),
+                }
+                for meth in method_map.get(self._wmi_brand, ()):
+                    if hasattr(self._wmi_obj, meth):
+                        val = getattr(self._wmi_obj, meth)()
+                        if isinstance(val, int):
+                            return max(0, min(3, val))
+            except Exception:
+                return None
+
+        return None
 
     def set_brightness(self, level: int) -> bool:
         """Set built-in laptop keyboard backlight brightness (0=Off, 1=Low, 2=Mid, 3=Full)."""

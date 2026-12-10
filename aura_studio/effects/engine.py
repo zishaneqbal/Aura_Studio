@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Tuple
 
 from aura_studio.config import BRIGHTNESS_SCALES, MUSIC_PALETTES, Profile
+from aura_studio.effects.layouts import KEYBOARD_LAYOUTS, is_gap_token, key_unit_width
 from aura_studio.sensors import (
     AudioLoopbackSensor,
     KeystrokeSensor,
@@ -59,43 +60,25 @@ class EffectFrame:
 
 
 # Logical key names for universal ANSI 75%/laptop keyboard layout (row, col) -> name
-KEYBOARD_KEY_ROWS: List[List[str]] = [
-    ["ESC", "F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10", "F11", "F12", "DEL"],
-    ["`", "1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "-", "=", "BACKSPACE"],
-    ["TAB", "Q", "W", "E", "R", "T", "Y", "U", "I", "O", "P", "[", "]", "\\"],
-    ["CAPS", "A", "S", "D", "F", "G", "H", "J", "K", "L", ";", "'", "ENTER"],
-    ["LSHIFT", "Z", "X", "C", "V", "B", "N", "M", ",", ".", "/", "RSHIFT", "UP"],
-    ["CTRL", "FN", "WIN", "ALT", "SPACE", "RALT", "RCTRL", "LEFT", "DOWN", "RIGHT"],
-]
+KEYBOARD_KEY_ROWS: List[List[str]] = KEYBOARD_LAYOUTS["75%"].rows
 TUF_A15_KEY_ROWS = KEYBOARD_KEY_ROWS
 
-_KEY_WIDTH_UNITS: Dict[str, float] = {
-    "BACKSPACE": 2.0,
-    "TAB": 1.5,
-    "\\": 1.5,
-    "CAPS": 1.75,
-    "ENTER": 2.25,
-    "LSHIFT": 2.25,
-    "RSHIFT": 1.75,
-    "CTRL": 1.25,
-    "FN": 1.1,
-    "WIN": 1.1,
-    "ALT": 1.1,
-    "SPACE": 5.8,
-    "RALT": 1.1,
-    "RCTRL": 1.1,
-}
 
-
-def _build_key_x_positions() -> Dict[str, float]:
+def _build_key_x_positions(
+    rows: List[List[str]] | None = None,
+    width_overrides: Dict[str, float] | None = None,
+) -> Dict[str, float]:
     """Return normalized [0.0, 1.0] horizontal center for each key across the full keyboard."""
+    target_rows = rows if rows is not None else KEYBOARD_KEY_ROWS
+    overrides = width_overrides if width_overrides is not None else KEYBOARD_LAYOUTS["75%"].width_overrides
     pos_map: Dict[str, float] = {}
-    for row in KEYBOARD_KEY_ROWS:
-        total = sum(_KEY_WIDTH_UNITS.get(k, 1.0) for k in row)
+    for row in target_rows:
+        total = sum(key_unit_width(k, overrides) for k in row)
         cursor = 0.0
         for k in row:
-            w = _KEY_WIDTH_UNITS.get(k, 1.0)
-            pos_map[k] = (cursor + w * 0.5) / max(1.0, total)
+            w = key_unit_width(k, overrides)
+            if not is_gap_token(k):
+                pos_map[k] = (cursor + w * 0.5) / max(1.0, total)
             cursor += w
     return pos_map
 
@@ -119,6 +102,18 @@ class EffectEngine:
         self._music_wave: List[float] = [0.0] * 32
         self._wave_accum: float = 0.0
         self._smoothed_zone: RGB = (0, 212, 255)
+        self._layout_id: str = "75%"
+        self._active_rows: List[List[str]] = KEYBOARD_KEY_ROWS
+        self._active_x_norm: Dict[str, float] = KEY_X_NORM
+
+    def set_layout(self, layout_id: str) -> None:
+        """Update active keyboard structure used for per-key effect calculations."""
+        spec = KEYBOARD_LAYOUTS.get(layout_id)
+        if spec is None or layout_id == self._layout_id:
+            return
+        self._layout_id = layout_id
+        self._active_rows = spec.rows
+        self._active_x_norm = _build_key_x_positions(spec.rows, spec.width_overrides)
 
     def start_sensors(self) -> None:
         self.audio_sensor.start()
@@ -180,10 +175,12 @@ class EffectEngine:
 
         elif mode == "Rainbow Wave":
             zone = hsv_to_rgb((t * 0.26) % 1.0, 1.0, 1.0)
-            for row in KEYBOARD_KEY_ROWS:
-                n = max(1, len(row))
-                for idx, key in enumerate(row):
-                    hue = ((idx / n) * 0.85 + t * 0.30) % 1.0
+            for row in self._active_rows:
+                for key in row:
+                    if is_gap_token(key):
+                        continue
+                    x_norm = self._active_x_norm.get(key, 0.5)
+                    hue = (x_norm * 0.85 + t * 0.30) % 1.0
                     per_key[key] = hsv_to_rgb(hue, 1.0, 1.0)
 
         elif mode == "Music Rhythm":
@@ -243,15 +240,17 @@ class EffectEngine:
             # - Bass Pulse: center-out radial bass shockwave & whole-keyboard thump
             # - Beat Flash: left-to-right beat flow wave
             n_bins = len(self._music_wave)
-            n_rows = max(1, len(KEYBOARD_KEY_ROWS))
+            n_rows = max(1, len(self._active_rows))
             is_rainbow = profile.music_palette == "Rainbow"
             bass_lvl = min(1.0, max(1.0 if audio.is_beat else 0.0, (audio.bass * sens * 2.2) ** 0.55))
 
-            for r_idx, row in enumerate(KEYBOARD_KEY_ROWS):
+            for r_idx, row in enumerate(self._active_rows):
                 row_thresh = ((n_rows - 1 - r_idx) / max(1, n_rows - 1)) * 0.82
                 y_norm = r_idx / max(1, n_rows - 1)
                 for key in row:
-                    x_norm = KEY_X_NORM.get(key, 0.5)
+                    if is_gap_token(key):
+                        continue
+                    x_norm = self._active_x_norm.get(key, 0.5)
                     if style == "Spectrum":
                         f_idx = x_norm * 7.0
                         b0 = min(7, int(f_idx))
@@ -292,9 +291,11 @@ class EffectEngine:
                 idx_b = (idx_a + 1) % len(palette)
                 frac = cycle - int(cycle)
                 zone = lerp_rgb(palette[idx_a], palette[idx_b], frac)
-                for row in KEYBOARD_KEY_ROWS:
+                for row in self._active_rows:
                     for key in row:
-                        x_norm = KEY_X_NORM.get(key, 0.5)
+                        if is_gap_token(key):
+                            continue
+                        x_norm = self._active_x_norm.get(key, 0.5)
                         pos = (x_norm + t * 0.06) % 1.0
                         per_key[key] = sample_palette(palette, pos)
             else:
@@ -323,8 +324,10 @@ class EffectEngine:
             # Hold peak flash briefly before decaying so taps pop clearly
             g_flash = min(1.0, global_lvl * 1.5)
             zone = lerp_rgb(base_dim, secondary, g_flash)
-            for row in KEYBOARD_KEY_ROWS:
+            for row in self._active_rows:
                 for key in row:
+                    if is_gap_token(key):
+                        continue
                     klvl = min(1.0, active_keys.get(key, 0.0) * 1.5)
                     per_key[key] = lerp_rgb(base_dim, secondary, klvl)
 
@@ -345,9 +348,10 @@ class EffectEngine:
         )
 
     def frame_to_flat_list(self, frame: EffectFrame) -> List[RGB]:
-        """Flatten per-key map into ordered list for OpenRGB LED arrays."""
+        """Flatten per-key map into ordered list for LED arrays."""
         colors: List[RGB] = []
-        for row in KEYBOARD_KEY_ROWS:
+        for row in self._active_rows:
             for key in row:
-                colors.append(frame.per_key_map.get(key, frame.zone_color))
+                if not is_gap_token(key):
+                    colors.append(frame.per_key_map.get(key, frame.zone_color))
         return colors

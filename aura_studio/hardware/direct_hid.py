@@ -59,6 +59,7 @@ LAMP_CONTROL_REPORT_ID = 0x07
 
 # QMK / VIA Raw HID commands
 VIA_CMD_LIGHTING_SET_VALUE = 0x07
+VIA_CMD_LIGHTING_GET_VALUE = 0x08
 VIA_RGBLIGHT_BRIGHTNESS = 0x80
 VIA_RGBLIGHT_COLOR = 0x83
 
@@ -420,6 +421,37 @@ class DirectHidManager:
         pkt_color[3] = h
         pkt_color[4] = s
         dev._handle.write(bytes(pkt_color))
+
+    def get_brightness(self, disabled: Optional[Set[str]] = None) -> Optional[int]:
+        """Query brightness (0..3) from an active external keyboard if its protocol supports readback."""
+        disabled = disabled or set()
+        now = time.monotonic()
+        for dev in self.devices:
+            if dev.name in disabled or dev._handle is None:
+                continue
+            if dev.protocol == "QMK/VIA":
+                if (now - getattr(dev, "_last_bright_poll", 0.0)) < 1.0:
+                    continue
+                setattr(dev, "_last_bright_poll", now)
+                try:
+                    pkt = bytearray(33)
+                    pkt[0] = 0x00
+                    pkt[1] = VIA_CMD_LIGHTING_GET_VALUE
+                    pkt[2] = VIA_RGBLIGHT_BRIGHTNESS
+                    dev._handle.write(bytes(pkt))
+                    resp = dev._handle.read(32, timeout_ms=20)
+                    if resp and len(resp) >= 3 and resp[0] == VIA_CMD_LIGHTING_GET_VALUE:
+                        v = int(resp[2])
+                        if v < 10:
+                            return 0
+                        if v < 110:
+                            return 1
+                        if v < 200:
+                            return 2
+                        return 3
+                except Exception:
+                    pass
+        return None
 
     @staticmethod
     def _send_asus_hid(dev: DirectHidDevice, zone_color: RGB) -> None:

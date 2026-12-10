@@ -5,6 +5,7 @@ from __future__ import annotations
 import ctypes
 import ctypes.wintypes as wintypes
 import math
+import struct
 import sys
 import threading
 import time
@@ -48,6 +49,7 @@ from aura_studio.effects import EffectEngine
 from aura_studio.hardware import RGBController
 from aura_studio.hardware.asus_acpi import is_admin, relaunch_as_admin
 from aura_studio.hardware.controller import list_usb_hid_keyboards
+from aura_studio.hardware.layout_detector import DetectedKeyboardLayout, detect_keyboard_layout
 from aura_studio.hardware.plugin_manager import (
     UnsupportedDevice,
     download_plugin_for_device,
@@ -204,12 +206,17 @@ class MainWindow(QMainWindow):
         self._screen_on: bool = True
         self._power_notify_handle = None
         self._prompted_vid_pids: set = set()
+        self._detected_layout: Optional[DetectedKeyboardLayout] = None
+        self._last_ui_brightness_ts: float = 0.0
+        self._last_hid_bright_event_ts: float = 0.0
+        self._hid_preparsed_cache: Dict[int, bytes] = {}
 
         self.controller.set_device_target(self.cfg.device_target)
         self.controller.set_disabled_devices(self.cfg.disabled_devices)
 
         self._build_ui()
         self._rebuild_profile_combo()
+        self._sync_detected_keyboard_layout()
         self._load_profile_into_ui(self.active_profile)
 
         self.hardwareChanged.connect(self._refresh_status_label)
@@ -224,11 +231,17 @@ class MainWindow(QMainWindow):
 
         self._disable_windows_power_throttling()
         self._register_display_power_notification()
+        self._register_hid_consumer_raw_input()
 
         # Auto-detect external keyboards when plugged in or removed
         self._discovery_timer = QTimer(self)
         self._discovery_timer.timeout.connect(self._trigger_hardware_discovery)
         self._discovery_timer.start(3000)
+
+        # Sync UI brightness slider when hardware brightness buttons (Fn+F2/F3) are pressed
+        self._hw_brightness_timer = QTimer(self)
+        self._hw_brightness_timer.timeout.connect(self._poll_hardware_brightness)
+        self._hw_brightness_timer.start(350)
 
         QTimer.singleShot(450, self._check_release_notes_popup)
 
@@ -642,11 +655,7 @@ class MainWindow(QMainWindow):
 
         self.keyboard_widget.set_editable(p.mode == "Static")
         self.clear_perkey_btn.setVisible(p.mode == "Static")
-        self.kb_hint_lbl.setText(
-            "LIVE KEYBOARD PREVIEW  •  Click keys to paint per-key colors"
-            if p.mode == "Static"
-            else "LIVE KEYBOARD PREVIEW"
-        )
+        self._update_preview_hint()
 
         pri_lbl, sec_lbl = MODE_COLOR_LABELS.get(p.mode, ("Primary", "Secondary"))
         self._update_color_button(self.primary_btn, p.color, pri_lbl)
@@ -699,7 +708,34 @@ class MainWindow(QMainWindow):
             f"background-color: {hx}; color: {fg}; border: 1px solid rgba(255,255,255,70); font-weight: 700;"
         )
 
+    def _update_preview_hint(self) -> None:
+        layout_txt = ""
+        if self._detected_layout is not None:
+            layout_txt = f"  •  {self._detected_layout.display_name}"
+        if self.active_profile.mode == "Static":
+            self.kb_hint_lbl.setText(f"LIVE KEYBOARD PREVIEW{layout_txt}  •  Click keys to paint")
+        else:
+            dev_txt = ""
+            if self._detected_layout is not None and self._detected_layout.source == "external":
+                dev_txt = f"  •  {self._detected_layout.device_name}"
+            self.kb_hint_lbl.setText(f"LIVE KEYBOARD PREVIEW{layout_txt}{dev_txt}")
+
+    def _sync_detected_keyboard_layout(self) -> None:
+        detected = detect_keyboard_layout(
+            device_target=self.controller.device_target,
+            direct_devices=self.controller.get_direct_hid_devices(),
+            disabled_devices=self.controller.disabled_devices,
+            usb_keyboard_names=self._last_usb_kbs,
+            manufacturer=self.controller.asus.manufacturer,
+            override_layout=self.cfg.preview_layout,
+        )
+        self._detected_layout = detected
+        self.keyboard_widget.set_layout(detected.layout_id)
+        self.engine.set_layout(detected.layout_id)
+        self._update_preview_hint()
+
     def _refresh_status_label(self) -> None:
+        self._sync_detected_keyboard_layout()
         summary = self.controller.status_summary()
         if not self.controller.direct_hid.devices and self._last_usb_kbs:
             summary += f"  •  Detected: {self._last_usb_kbs[0]}"
@@ -1026,8 +1062,33 @@ class MainWindow(QMainWindow):
         self.active_profile.per_key_colors.clear()
         save_config(self.cfg)
 
+    def _apply_synced_brightness(self, level: int, push_to_hardware: bool = False) -> None:
+        level = max(0, min(3, int(level)))
+        if level == int(self.active_profile.brightness):
+            return
+        self.controller.sync_brightness_cache(level)
+        self.active_profile.brightness = level
+        self.brightness_slider.blockSignals(True)
+        self.brightness_slider.setValue(level)
+        self.brightness_slider.blockSignals(False)
+        self.brightness_val_lbl.setText(BRIGHTNESS_LABELS[level])
+        if push_to_hardware:
+            self.controller.set_brightness(level)
+        save_config(self.cfg)
+
+    def _poll_hardware_brightness(self) -> None:
+        if not self._screen_on and self.cfg.follow_screen_power:
+            return
+        if (time.monotonic() - self._last_ui_brightness_ts) < 0.65:
+            return
+        hw_lvl = self.controller.get_hardware_brightness()
+        if hw_lvl is None:
+            return
+        self._apply_synced_brightness(hw_lvl)
+
     def _on_brightness_changed(self, val: int) -> None:
         val = max(0, min(3, int(val)))
+        self._last_ui_brightness_ts = time.monotonic()
         self.active_profile.brightness = val
         self.brightness_val_lbl.setText(BRIGHTNESS_LABELS[val])
         self.controller.set_brightness(val)
@@ -1176,6 +1237,118 @@ class MainWindow(QMainWindow):
         except Exception:
             self._power_notify_handle = None
 
+    def _register_hid_consumer_raw_input(self) -> None:
+        """Listen for standard HID Consumer Control keyboard brightness hotkeys across all brands."""
+        try:
+            class _RAWINPUTDEVICE(ctypes.Structure):
+                _fields_ = [
+                    ("usUsagePage", wintypes.USHORT),
+                    ("usUsage", wintypes.USHORT),
+                    ("dwFlags", wintypes.DWORD),
+                    ("hwndTarget", wintypes.HWND),
+                ]
+
+            rid = _RAWINPUTDEVICE(0x0C, 0x01, 0x00000100, wintypes.HWND(int(self.winId())))
+            ctypes.windll.user32.RegisterRawInputDevices(
+                ctypes.byref(rid), 1, ctypes.sizeof(_RAWINPUTDEVICE)
+            )
+        except Exception:
+            pass
+
+    def _handle_raw_input_hid(self, lparam: int) -> None:
+        """Decode Consumer Control (0x0C) keyboard brightness keys (0x0079/0x007A/0x007C)."""
+        now = time.monotonic()
+        if (now - self._last_hid_bright_event_ts) < 0.12:
+            return
+        try:
+            user32 = ctypes.windll.user32
+            hid_dll = ctypes.windll.hid
+
+            class _RAWINPUTHEADER(ctypes.Structure):
+                _fields_ = [
+                    ("dwType", wintypes.DWORD),
+                    ("dwSize", wintypes.DWORD),
+                    ("hDevice", wintypes.HANDLE),
+                    ("wParam", wintypes.WPARAM),
+                ]
+
+            hdr_size = ctypes.sizeof(_RAWINPUTHEADER)
+            buf_size = wintypes.UINT(0)
+            user32.GetRawInputData(
+                wintypes.HANDLE(lparam), 0x10000003, None, ctypes.byref(buf_size), hdr_size
+            )
+            if buf_size.value <= hdr_size + 8 or buf_size.value > 4096:
+                return
+            raw_buf = (ctypes.c_ubyte * buf_size.value)()
+            got = user32.GetRawInputData(
+                wintypes.HANDLE(lparam), 0x10000003, raw_buf, ctypes.byref(buf_size), hdr_size
+            )
+            if got == 0xFFFFFFFF:
+                return
+            hdr = ctypes.cast(raw_buf, ctypes.POINTER(_RAWINPUTHEADER)).contents
+            if hdr.dwType != 2 or not hdr.hDevice:  # RIM_TYPEHID
+                return
+
+            hdev = int(hdr.hDevice)
+            preparsed = self._hid_preparsed_cache.get(hdev)
+            if preparsed is None:
+                pp_size = wintypes.UINT(0)
+                user32.GetRawInputDeviceInfoW(
+                    hdr.hDevice, 0x20000005, None, ctypes.byref(pp_size)
+                )
+                if pp_size.value <= 0 or pp_size.value > 65536:
+                    return
+                pp_buf = (ctypes.c_ubyte * pp_size.value)()
+                if user32.GetRawInputDeviceInfoW(
+                    hdr.hDevice, 0x20000005, pp_buf, ctypes.byref(pp_size)
+                ) == 0xFFFFFFFF:
+                    return
+                preparsed = bytes(pp_buf)
+                self._hid_preparsed_cache[hdev] = preparsed
+
+            dw_size_hid, dw_count = struct.unpack_from("<II", bytes(raw_buf), hdr_size)
+            report_off = hdr_size + 8
+            if dw_size_hid <= 0 or dw_count <= 0 or report_off + dw_size_hid > buf_size.value:
+                return
+
+            report_bytes = bytes(raw_buf[report_off : report_off + dw_size_hid])
+            usages = (wintypes.USHORT * 16)()
+            usage_len = wintypes.ULONG(16)
+            status = hid_dll.HidP_GetUsages(
+                0,
+                0x0C,
+                0,
+                usages,
+                ctypes.byref(usage_len),
+                ctypes.c_char_p(preparsed),
+                ctypes.c_char_p(report_bytes),
+                len(report_bytes),
+            )
+            if status != 0x00110000 or usage_len.value == 0:
+                return
+
+            active_usages = {int(usages[i]) for i in range(min(16, int(usage_len.value)))}
+            # 0x0079: Keyboard Brightness Up, 0x007A: Down, 0x007C: Toggle
+            if not (active_usages & {0x0079, 0x007A, 0x007C}):
+                return
+
+            # Skip Consumer Control stepping only if built-in hardware already reports its own exact level
+            # and we are targeting built-in only; external keyboards should always step smoothly.
+            if self.controller.device_target == "builtin" and self.controller.asus.get_brightness() is not None:
+                return
+
+            cur = int(self.active_profile.brightness)
+            if 0x0079 in active_usages:
+                nxt = min(3, cur + 1)
+            elif 0x007A in active_usages:
+                nxt = max(0, cur - 1)
+            else:
+                nxt = (cur + 1) % 4
+            self._last_hid_bright_event_ts = now
+            self._apply_synced_brightness(nxt, push_to_hardware=True)
+        except Exception:
+            pass
+
     def ensure_screen_sync_active(self) -> None:
         """Restore keyboard syncing immediately if follow_screen_power is disabled."""
         if not self._screen_on:
@@ -1186,7 +1359,9 @@ class MainWindow(QMainWindow):
         try:
             if event_type in (b"windows_generic_MSG", b"windows_dispatcher_MSG"):
                 msg = ctypes.cast(int(message), ctypes.POINTER(wintypes.MSG)).contents
-                if msg.message == 0x0218:  # WM_POWERBROADCAST
+                if msg.message == 0x00FF:  # WM_INPUT
+                    self._handle_raw_input_hid(int(msg.lParam))
+                elif msg.message == 0x0218:  # WM_POWERBROADCAST
                     wp = int(msg.wParam)
                     if wp == 0x8013:  # PBT_POWERSETTINGCHANGE
                         data_ptr = ctypes.cast(msg.lParam + 20, ctypes.POINTER(wintypes.DWORD))

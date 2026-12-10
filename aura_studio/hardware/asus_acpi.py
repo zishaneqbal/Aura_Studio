@@ -218,6 +218,30 @@ class AsusAcpiBackend:
             self._last_error = f"IOCTL DEVS failed: {exc}"
             return False
 
+    def _ioctl_dsts(self, dev_id: int) -> Optional[int]:
+        if not self._handle:
+            return None
+        try:
+            payload = struct.pack("<I", dev_id)
+            in_buf = struct.pack("<II", METHOD_DSTS, len(payload)) + payload
+            out_buf = ctypes.create_string_buffer(64)
+            bytes_ret = wintypes.DWORD(0)
+            ok = ctypes.windll.kernel32.DeviceIoControl(
+                self._handle,
+                IOCTL_ATKACPI,
+                in_buf,
+                len(in_buf),
+                out_buf,
+                len(out_buf),
+                ctypes.byref(bytes_ret),
+                None,
+            )
+            if ok and bytes_ret.value >= 4:
+                return struct.unpack_from("<I", out_buf.raw, 0)[0]
+        except Exception:
+            pass
+        return None
+
     def _wmi_devs(self, dev_id: int, arg1: int) -> bool:
         if not self._wmi_wmnb:
             return False
@@ -247,6 +271,27 @@ class AsusAcpiBackend:
         except Exception as exc:
             self._last_error = f"HID send failed: {exc}"
             return False
+
+    def get_brightness(self) -> Optional[int]:
+        """Read current keyboard backlight brightness (0..3) from ASUS hardware."""
+        val: Optional[int] = None
+        if self._handle:
+            val = self._ioctl_dsts(DEV_TUF_KB_BRIGHTNESS)
+        elif self._wmi_wmnb:
+            try:
+                raw = self._wmi_wmnb.DSTS(DEV_TUF_KB_BRIGHTNESS)
+                if isinstance(raw, int):
+                    val = raw
+            except Exception:
+                val = None
+
+        if val is None:
+            return None
+        if 0 <= val <= 3:
+            return val
+        if (val & 0x00010000) != 0:
+            return val & 0x03
+        return None
 
     def set_brightness(self, level: int) -> bool:
         """Set keyboard backlight brightness (0=Off, 1=Low, 2=Med, 3=High)."""
