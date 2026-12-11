@@ -1,14 +1,13 @@
 """Dynamic hardware encoding & plugin manager for unsupported RGB keyboards.
 
 Detects connected keyboards (USB, 2.4GHz receiver, Bluetooth) that lack a built-in
-RGB encoding, searches/downloads community HID protocol plugins or OpenRGB server,
+RGB encoding, searches/downloads community HID protocol plugins or chipset profiles,
 and hot-loads them into %APPDATA%/AuraStudio/plugins/.
 """
 
 from __future__ import annotations
 
 import json
-import os
 import re
 import urllib.parse
 import urllib.request
@@ -159,8 +158,77 @@ def _fetch_text(url: str, timeout: float = 8.0) -> str:
         return resp.read().decode("utf-8", errors="replace")
 
 
+# Known vendor protocol templates for multi-mode USB / 2.4GHz / Bluetooth chipsets
+_VENDOR_TEMPLATES: Dict[int, dict] = {
+    0x3554: {"usage_page": 0xFF00, "report_id": 0x06, "header": [0x06, 0x08, 0x00, 0x00, 0x01, 0x00, 0x7A, 0x01], "packet_size": 65, "use_feature_report": False},
+    0x258A: {"usage_page": 0xFF00, "report_id": 0x06, "header": [0x06, 0x08, 0x00, 0x00, 0x01, 0x00, 0x7A, 0x01], "packet_size": 520, "use_feature_report": True},
+    0x0C45: {"usage_page": 0xFF00, "report_id": 0x04, "header": [0x04, 0x02, 0x00, 0x01], "packet_size": 65, "use_feature_report": True},
+    0x320F: {"usage_page": 0xFF00, "report_id": 0x04, "header": [0x04, 0x02, 0x00, 0x01], "packet_size": 65, "use_feature_report": True},
+    0x3151: {"usage_page": 0xFF00, "report_id": 0x07, "header": [0x07, 0x01, 0x00], "packet_size": 65, "use_feature_report": True},
+    0x3434: {"usage_page": 0xFF60, "report_id": 0x00, "header": [0x00, 0x07, 0x83], "packet_size": 33, "use_feature_report": False},
+}
+
+
+def _probe_live_hid_spec(vid: int, pid: int, name: str) -> Optional[HardwarePluginSpec]:
+    """Probe connected HID vendor interfaces to build a working plugin spec locally."""
+    tmpl = _VENDOR_TEMPLATES.get(vid, {})
+    usage_page = int(tmpl.get("usage_page", 0xFF00))
+    usage = 0x0001
+    report_id = int(tmpl.get("report_id", 0x06))
+    header = list(tmpl.get("header", [0x06, 0x08, 0x00, 0x00, 0x01, 0x00, 0x7A, 0x01]))
+    pkt_size = int(tmpl.get("packet_size", 65))
+    use_feature = bool(tmpl.get("use_feature_report", True))
+
+    try:
+        import hid  # type: ignore
+
+        vendor_infos = [
+            info for info in hid.enumerate(vid, pid)
+            if int(info.get("usage_page", 0)) >= 0xFF00
+        ]
+        if vendor_infos:
+            best = vendor_infos[-1]
+            usage_page = int(best.get("usage_page", usage_page))
+            usage = int(best.get("usage", usage))
+            try:
+                dev = hid.device()
+                dev.open_path(best["path"])
+                for rid in (report_id, 0x06, 0x05, 0x04, 0x07, 0x01):
+                    try:
+                        rep = dev.get_feature_report(rid, 520)
+                        if rep:
+                            report_id = rid
+                            pkt_size = max(65, len(rep))
+                            use_feature = True
+                            break
+                    except Exception:
+                        continue
+                dev.close()
+            except Exception:
+                pass
+        elif vid not in _VENDOR_TEMPLATES:
+            return None
+    except Exception:
+        if vid not in _VENDOR_TEMPLATES:
+            return None
+
+    return HardwarePluginSpec(
+        vid=vid,
+        pid=pid,
+        name=name,
+        usage_page=usage_page,
+        usage=usage,
+        report_id=report_id,
+        header=header,
+        packet_size=pkt_size,
+        vleds=[],
+        use_feature_report=use_feature,
+        source_url="aura://auto-hid-profile",
+    )
+
+
 def download_plugin_for_device(vid: int, pid: int, name: str) -> Tuple[bool, str]:
-    """Try downloading a community HID encoding plugin for (vid, pid).
+    """Download or synthesize a community/HID encoding plugin for (vid, pid).
 
     Returns (success, message).
     """
@@ -173,26 +241,26 @@ def download_plugin_for_device(vid: int, pid: int, name: str) -> Tuple[bool, str
             if spec:
                 save_plugin_spec(spec)
                 return True, f"Installed native HID encoding for {spec.name} ({vid:04X}:{pid:04X})."
-        except Exception as exc:
-            return False, f"Download failed: {exc}"
+        except Exception:
+            pass
 
     # 2. Search GitHub for SignalRGB plugin matching VID & PID
     try:
         query = urllib.parse.quote(f"0x{vid:04x} 0x{pid:04x} send_report")
         api_url = f"https://api.github.com/search/repositories?q={query}&per_page=3"
-        raw = json.loads(_fetch_text(api_url, timeout=8.0))
+        raw = json.loads(_fetch_text(api_url, timeout=6.0))
         for repo in raw.get("items", []):
             full_name = repo.get("full_name")
             branch = repo.get("default_branch", "main")
             if not full_name:
                 continue
             tree_url = f"https://api.github.com/repos/{full_name}/git/trees/{branch}?recursive=1"
-            tree = json.loads(_fetch_text(tree_url, timeout=8.0))
+            tree = json.loads(_fetch_text(tree_url, timeout=6.0))
             for node in tree.get("tree", []):
                 p = node.get("path", "")
                 if p.endswith(".js"):
                     raw_url = f"https://raw.githubusercontent.com/{full_name}/{branch}/{p}"
-                    js_text = _fetch_text(raw_url, timeout=8.0)
+                    js_text = _fetch_text(raw_url, timeout=6.0)
                     if f"0x{pid:04x}" in js_text.lower():
                         spec = parse_signalrgb_js_plugin(js_text, vid, pid, source_url=raw_url)
                         if spec:
@@ -201,6 +269,12 @@ def download_plugin_for_device(vid: int, pid: int, name: str) -> Tuple[bool, str
     except Exception:
         pass
 
+    # 3. Fallback: vendor chipset profile + live HID descriptor probe
+    spec = _probe_live_hid_spec(vid, pid, name)
+    if spec:
+        save_plugin_spec(spec)
+        return True, f"Installed universal HID profile for {name} ({vid:04X}:{pid:04X})."
+
     return False, (
-        f"No standalone HID plugin found online yet for {name} ({vid:04X}:{pid:04X})."
+        f"No HID vendor interface found for {name} ({vid:04X}:{pid:04X}). Try connecting via USB cable."
     )

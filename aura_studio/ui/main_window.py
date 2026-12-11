@@ -39,6 +39,7 @@ from aura_studio import __version__ as APP_VERSION
 from aura_studio.config import (
     BRIGHTNESS_LABELS,
     DEFAULT_MODES,
+    MODE_STYLE_OPTIONS,
     MUSIC_PALETTES,
     RELEASE_NOTES,
     AppConfig,
@@ -54,6 +55,7 @@ from aura_studio.hardware.plugin_manager import (
     UnsupportedDevice,
     download_plugin_for_device,
 )
+from aura_studio.updater import UpdateCheckResult, check_for_updates
 
 from .keyboard_widget import KeyboardWidget
 from .settings_dialog import SettingsDialog
@@ -165,11 +167,58 @@ class LiquidBackdrop(QWidget):
         painter.drawPixmap(self.rect(), self._cache)
 
 
+class LiquidComboBox(QComboBox):
+    """Liquid-glass QComboBox that ignores plain single-key typing and supports Alt+Letter jumps."""
+
+    def __init__(self, parent=None) -> None:
+        super().__init__(parent)
+        self.setFocusPolicy(Qt.ClickFocus)
+        try:
+            self.view().setSpacing(2)
+        except Exception:
+            pass
+
+    def showPopup(self) -> None:
+        try:
+            self.view().window().setFixedWidth(self.width())
+        except Exception:
+            pass
+        super().showPopup()
+
+    def keyPressEvent(self, event) -> None:
+        key = event.key()
+        if key in (
+            Qt.Key_Up, Qt.Key_Down, Qt.Key_PageUp, Qt.Key_PageDown,
+            Qt.Key_Home, Qt.Key_End, Qt.Key_Return, Qt.Key_Enter,
+            Qt.Key_Escape, Qt.Key_Tab, Qt.Key_Backtab, Qt.Key_Space,
+        ):
+            super().keyPressEvent(event)
+            return
+
+        txt = (event.text() or "").strip()
+        mods = event.modifiers()
+        # Block plain unmodified single-letter presses; allow Alt/Ctrl/Meta + first letter
+        if txt and len(txt) == 1 and txt.isalnum():
+            if mods & (Qt.AltModifier | Qt.ControlModifier | Qt.MetaModifier):
+                ch = txt.lower()
+                cur = self.currentIndex()
+                count = self.count()
+                for offset in range(1, count + 1):
+                    idx = (cur + offset) % count
+                    if self.itemText(idx).lower().startswith(ch):
+                        self.setCurrentIndex(idx)
+                        break
+            event.accept()
+            return
+        super().keyPressEvent(event)
+
+
 class MainWindow(QMainWindow):
     """Primary UI for Aura Studio - Universal RGB & Lighting Controller."""
 
     hardwareChanged = Signal()
     unsupportedDeviceFound = Signal(object)
+    updateCheckFinished = Signal(object)
 
     def __init__(
         self,
@@ -180,6 +229,10 @@ class MainWindow(QMainWindow):
         on_exit_requested: Optional[Callable[[], None]] = None,
     ) -> None:
         super().__init__()
+        try:
+            QApplication.setEffectEnabled(Qt.UI_AnimateCombo, False)
+        except Exception:
+            pass
         self.cfg = config
         self.controller = controller
         self.engine = engine
@@ -210,6 +263,11 @@ class MainWindow(QMainWindow):
         self._last_ui_brightness_ts: float = 0.0
         self._last_hid_bright_event_ts: float = 0.0
         self._hid_preparsed_cache: Dict[int, bytes] = {}
+        self._last_device_snapshot: tuple = ()
+        self._hw_poll_cycle: int = 0
+        self._force_hw_rescan: bool = False
+        self._available_update: Optional[UpdateCheckResult] = None
+        self._last_swatch_palette: tuple = ()
 
         self.controller.set_device_target(self.cfg.device_target)
         self.controller.set_disabled_devices(self.cfg.disabled_devices)
@@ -221,6 +279,7 @@ class MainWindow(QMainWindow):
 
         self.hardwareChanged.connect(self._refresh_status_label)
         self.unsupportedDeviceFound.connect(self._on_unsupported_device_popup)
+        self.updateCheckFinished.connect(self._on_periodic_update_result)
         self._trigger_hardware_discovery()
 
         interval_ms = max(6, int(1000 / max(10, self.cfg.fps_limit)))
@@ -242,6 +301,12 @@ class MainWindow(QMainWindow):
         self._hw_brightness_timer = QTimer(self)
         self._hw_brightness_timer.timeout.connect(self._poll_hardware_brightness)
         self._hw_brightness_timer.start(350)
+
+        # Periodic GitHub update check (5s after startup + every 4 hours)
+        self._update_check_timer = QTimer(self)
+        self._update_check_timer.timeout.connect(self._trigger_update_check)
+        self._update_check_timer.start(4 * 60 * 60 * 1000)
+        QTimer.singleShot(5000, self._trigger_update_check)
 
         QTimer.singleShot(450, self._check_release_notes_popup)
 
@@ -294,6 +359,14 @@ class MainWindow(QMainWindow):
         self.settings_btn.setFixedSize(36, 36)
         self.settings_btn.setToolTip("Devices, External Keyboards & Settings")
         self.settings_btn.clicked.connect(self._on_open_settings)
+        self._update_dot = QLabel(self.settings_btn)
+        self._update_dot.setFixedSize(9, 9)
+        self._update_dot.move(25, 2)
+        self._update_dot.setStyleSheet(
+            "background-color: #00E676; border: 1.5px solid #080A12; border-radius: 4px;"
+        )
+        self._update_dot.setAttribute(Qt.WA_TransparentForMouseEvents, True)
+        self._update_dot.hide()
         header.addWidget(self.settings_btn)
 
         main_layout.addLayout(header)
@@ -315,7 +388,7 @@ class MainWindow(QMainWindow):
         prof_hdr.setObjectName("SectionHeader")
         side_lay.addWidget(prof_hdr)
 
-        self.profile_combo = QComboBox()
+        self.profile_combo = LiquidComboBox()
         self.profile_combo.currentTextChanged.connect(self._on_profile_changed)
         side_lay.addWidget(self.profile_combo)
 
@@ -494,6 +567,17 @@ class MainWindow(QMainWindow):
         self.dyn_hdr.setObjectName("SectionHeader")
         dyn_lay.addWidget(self.dyn_hdr)
 
+        # Universal Mode Type / Sub-Style selector (shown for all modes with sub-styles)
+        self.mode_style_panel = QWidget()
+        self.mode_style_panel.setStyleSheet("background: transparent;")
+        ms_lay = QHBoxLayout(self.mode_style_panel)
+        ms_lay.setContentsMargins(0, 0, 0, 0)
+        ms_lay.addWidget(QLabel("Mode Type:"))
+        self.mode_style_combo = LiquidComboBox()
+        self.mode_style_combo.currentTextChanged.connect(self._on_mode_style_changed)
+        ms_lay.addWidget(self.mode_style_combo, 1)
+        dyn_lay.addWidget(self.mode_style_panel)
+
         # Music Rhythm sub-panel
         self.music_panel = QWidget()
         self.music_panel.setStyleSheet("background: transparent;")
@@ -503,7 +587,7 @@ class MainWindow(QMainWindow):
 
         music_row = QHBoxLayout()
         music_row.addWidget(QLabel("Music Style:"))
-        self.music_style_combo = QComboBox()
+        self.music_style_combo = LiquidComboBox()
         self.music_style_combo.addItems(["Spectrum", "Bass Pulse", "Beat Flash"])
         self.music_style_combo.currentTextChanged.connect(self._on_music_style_changed)
         music_row.addWidget(self.music_style_combo, 1)
@@ -511,7 +595,7 @@ class MainWindow(QMainWindow):
 
         pal_combo_row = QHBoxLayout()
         pal_combo_row.addWidget(QLabel("Color Palette:"))
-        self.music_palette_combo = QComboBox()
+        self.music_palette_combo = LiquidComboBox()
         self.music_palette_combo.addItems(list(MUSIC_PALETTES.keys()))
         self.music_palette_combo.currentTextChanged.connect(self._on_music_palette_changed)
         pal_combo_row.addWidget(self.music_palette_combo, 1)
@@ -550,7 +634,7 @@ class MainWindow(QMainWindow):
 
         health_row = QHBoxLayout()
         health_row.addWidget(QLabel("Health Metric:"))
-        self.health_combo = QComboBox()
+        self.health_combo = LiquidComboBox()
         self.health_combo.addItems(["GPU Temp", "CPU Load", "Battery"])
         self.health_combo.currentTextChanged.connect(self._on_health_changed)
         health_row.addWidget(self.health_combo, 1)
@@ -630,13 +714,26 @@ class MainWindow(QMainWindow):
     def _update_mode_control_visibility(self, mode: str) -> None:
         self.speed_container.setVisible(mode in SPEED_MODES)
         self.color_container.setVisible(mode in PRIMARY_COLOR_MODES)
-        self.secondary_btn.setVisible(mode in SECONDARY_COLOR_MODES)
+        sub_style = self.active_profile.get_mode_style(mode)
+        uses_dual = sub_style in (
+            "Dual Split (L/R)", "Gradient Sweep", "Dual Alternate",
+            "Dual Strobe", "Police Split", "Sparkle",
+        )
+        self.secondary_btn.setVisible((mode in SECONDARY_COLOR_MODES) or uses_dual)
 
-        is_dyn = mode in DYNAMIC_SENSOR_MODES
+        has_styles = mode in MODE_STYLE_OPTIONS and mode not in ("Music Rhythm", "System Health")
+        is_dyn = (mode in DYNAMIC_SENSOR_MODES) or has_styles
         self.ctrl_divider.setVisible(is_dyn)
         self.dyn_panel.setVisible(is_dyn)
         if is_dyn:
             self.dyn_hdr.setText(f"{mode.upper()} OPTIONS")
+            self.mode_style_panel.setVisible(has_styles)
+            if has_styles:
+                self.mode_style_combo.blockSignals(True)
+                self.mode_style_combo.clear()
+                self.mode_style_combo.addItems(list(MODE_STYLE_OPTIONS[mode]))
+                self.mode_style_combo.setCurrentText(sub_style)
+                self.mode_style_combo.blockSignals(False)
             self.music_panel.setVisible(mode == "Music Rhythm")
             self.health_panel.setVisible(mode == "System Health")
             self.wallpaper_panel.setVisible(mode == "Wallpaper Sync")
@@ -743,7 +840,24 @@ class MainWindow(QMainWindow):
         is_asus_hw = "asus" in self.controller.asus.manufacturer.lower()
         self.admin_btn.setVisible(is_asus_hw and not is_admin() and not self.controller.asus.connected)
 
-    def _trigger_hardware_discovery(self) -> None:
+    def _trigger_update_check(self) -> None:
+        threading.Thread(
+            target=lambda: self.updateCheckFinished.emit(check_for_updates(APP_VERSION)),
+            daemon=True,
+        ).start()
+
+    def _on_periodic_update_result(self, res: UpdateCheckResult) -> None:
+        self._available_update = res
+        has_upd = bool(res and res.available)
+        self._update_dot.setVisible(has_upd)
+        if has_upd:
+            self.settings_btn.setToolTip(f"Devices & Settings (Update v{res.latest_version} available)")
+        else:
+            self.settings_btn.setToolTip("Devices, External Keyboards & Settings")
+
+    def _trigger_hardware_discovery(self, force_rescan: bool = False) -> None:
+        if force_rescan:
+            self._force_hw_rescan = True
         if self._discovering_hw:
             return
         self._discovering_hw = True
@@ -751,19 +865,31 @@ class MainWindow(QMainWindow):
 
     def _discover_hardware_bg(self) -> None:
         try:
+            self._hw_poll_cycle += 1
+            force = self._force_hw_rescan
+            self._force_hw_rescan = False
+
             usb_kbs = list_usb_hid_keyboards()
             changed = usb_kbs != self._last_usb_kbs
             self._last_usb_kbs = usb_kbs
 
-            if changed or not self.controller.get_direct_hid_devices():
+            if force or changed or not self.controller.get_direct_hid_devices() or (self._hw_poll_cycle % 3 == 0):
                 self.controller.scan_direct_hid()
 
-            cur_count = len(self.controller.get_direct_hid_devices())
+            devices = self.controller.get_direct_hid_devices()
+            snapshot = tuple(
+                (d.name, d.transport, d.protocol, d.vendor_id, d.product_id) for d in devices
+            )
+            if snapshot != self._last_device_snapshot:
+                self._last_device_snapshot = snapshot
+                changed = True
+
+            cur_count = len(devices)
             if cur_count != self._last_direct_count:
                 self._last_direct_count = cur_count
                 changed = True
 
-            if changed:
+            if changed or force:
                 self.hardwareChanged.emit()
 
             # Prompt once per session if an unsupported external keyboard is connected
@@ -906,12 +1032,15 @@ class MainWindow(QMainWindow):
                 )
 
             if p.mode == "Wallpaper Sync":
-                for idx, sw in enumerate(self._palette_swatches):
-                    if idx < len(frame.wallpaper_palette):
-                        r, g, b = frame.wallpaper_palette[idx]
-                        sw.setStyleSheet(
-                            f"background: rgb({r},{g},{b}); border-radius:5px; border:1px solid rgba(255,255,255,55);"
-                        )
+                pal_key = tuple(frame.wallpaper_palette[:4])
+                if pal_key != self._last_swatch_palette:
+                    self._last_swatch_palette = pal_key
+                    for idx, sw in enumerate(self._palette_swatches):
+                        if idx < len(pal_key):
+                            r, g, b = pal_key[idx]
+                            sw.setStyleSheet(
+                                f"background: rgb({r},{g},{b}); border-radius:5px; border:1px solid rgba(255,255,255,55);"
+                            )
 
         has_external = bool(self.controller.direct_hid.devices)
         flat = self.engine.frame_to_flat_list(frame) if has_external else None
@@ -930,9 +1059,17 @@ class MainWindow(QMainWindow):
             controller=self.controller,
             on_status_changed=self._refresh_status_label,
             on_fps_changed=self._update_fps,
+            cached_update=self._available_update,
             parent=self,
         )
-        dlg.exec()
+        self.hardwareChanged.connect(dlg.refresh_devices)
+        try:
+            dlg.exec()
+        finally:
+            try:
+                self.hardwareChanged.disconnect(dlg.refresh_devices)
+            except Exception:
+                pass
 
     def _update_fps(self, fps: int) -> None:
         self._timer.setInterval(max(6, int(1000 / max(10, fps))))
@@ -1104,6 +1241,13 @@ class MainWindow(QMainWindow):
 
     def _on_music_style_changed(self, style: str) -> None:
         self.active_profile.music_style = style
+        save_config(self.cfg)
+
+    def _on_mode_style_changed(self, style: str) -> None:
+        if not style:
+            return
+        self.active_profile.set_mode_style(self.active_profile.mode, style)
+        self._update_mode_control_visibility(self.active_profile.mode)
         save_config(self.cfg)
 
     def _on_music_palette_changed(self, palette: str) -> None:
@@ -1361,6 +1505,10 @@ class MainWindow(QMainWindow):
                 msg = ctypes.cast(int(message), ctypes.POINTER(wintypes.MSG)).contents
                 if msg.message == 0x00FF:  # WM_INPUT
                     self._handle_raw_input_hid(int(msg.lParam))
+                elif msg.message == 0x0219:  # WM_DEVICECHANGE
+                    wp = int(msg.wParam)
+                    if wp in (0x8000, 0x8004, 0x0007):
+                        QTimer.singleShot(450, lambda: self._trigger_hardware_discovery(force_rescan=True))
                 elif msg.message == 0x0218:  # WM_POWERBROADCAST
                     wp = int(msg.wParam)
                     if wp == 0x8013:  # PBT_POWERSETTINGCHANGE

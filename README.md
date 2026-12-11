@@ -1,11 +1,11 @@
 <div align="center">
 
-# ✨ AURA STUDIO
+# <img src="./win%20software/assets/aura_studio.png" width="36" height="36" align="absmiddle" alt="Aura Studio Icon" /> AURA STUDIO
 
 **Modern Liquid Glass RGB & Ambilight Studio for Windows 10 / 11**  
 *Control your laptop keyboard and external RGB keyboards in one lightweight app - no heavy OEM bloatware or third-party servers required.*
 
-[![Version](https://img.shields.io/badge/Version-v2.2.0-00D2FF?style=for-the-badge)](https://github.com/zishaneqbal/Aura_Studio/releases/latest)
+[![Version](https://img.shields.io/badge/Version-v2.3.0-00D2FF?style=for-the-badge)](https://github.com/zishaneqbal/Aura_Studio/releases/latest)
 [![Platform](https://img.shields.io/badge/Platform-Windows%2010%20%2F%2011-00D2FF?style=for-the-badge&logo=windows11&logoColor=white)](https://github.com/zishaneqbal/Aura_Studio)
 [![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?style=for-the-badge&logo=python&logoColor=white)](https://python.org)
 [![UI](https://img.shields.io/badge/UI-PySide6%20Liquid%20Glass-7C5CFF?style=for-the-badge)](https://doc.qt.io/qtforpython-6/)
@@ -29,11 +29,11 @@ OEM lighting suites are often heavy, slow, and locked to a single brand. **Aura 
 
 ## ✨ Key Features
 
-- **💎 Liquid Glass UI/UX** - Frosted translucent cards, glossy controls, animated aurora backdrop, resizable layout, and a live interactive per-key keyboard preview.
-- **🎚️ Fixed 4-Step Hardware Brightness** - Clean `[Off, Low, Mid, Full]` control across all modes, capable of waking/turning off built-in backlights directly from the slider.
-- **⚡ Smooth & Battery-Friendly** - Non-blocking hardware I/O thread, on-demand sensors (sleeping at ~0% CPU when unused), battery-aware adaptive refresh (up to **144 Hz** on AC), and automatic screen-on continuous sync.
+- **💎 Optical Liquid Glass UI/UX** - Multi-stop depth gradients, directional specular highlights, compact non-overlapping dropdowns, animated aurora backdrop, and a live interactive per-key keyboard preview that auto-detects your keyboard layout (`60%`, `65%`, `75%`, `TKL`, `96%`, `100%`).
+- **🎚️ Universal 4-Step Hardware Brightness** - Clean `[Off, Low, Mid, Full]` control across all modes, with automatic bidirectional sync when pressing hardware keyboard brightness buttons (`Fn` keys / HID Consumer hotkeys).
+- **⚡ Smooth & Battery-Friendly** - Non-blocking hardware I/O thread, on-demand sensors (sleeping at ~0% CPU when unused), battery-aware adaptive refresh (up to **144 Hz** on AC), `WM_DEVICECHANGE` instant hardware auto-detection, and automatic screen-on continuous sync.
 - **🗂️ Profile Dropdown & System Tray** - Switch between `Default`, `Gaming`, `Chill`, `Cinema`, `Thermals`, and `Focus` (or create, duplicate, rename, and delete custom profiles) with Windows Auto-Start and tray controls.
-- **🔌 1-Click Hardware Plugin Downloader** - Automatically detects unsupported external keyboards and lets you download and hot-load their HID encoding in one click.
+- **🔌 1-Click Hardware Plugin Downloader & In-App Updater** - Automatically detects unsupported external keyboards (USB, 2.4GHz, Bluetooth) with chipset/HID fallback profiles, plus periodic GitHub update checks (with a Settings badge dot) and 1-click silent updates.
 
 ---
 
@@ -41,16 +41,16 @@ OEM lighting suites are often heavy, slow, and locked to a single brand. **Aura 
 
 | Mode | Description |
 | :--- | :--- |
-| **Static** | Solid color or click-to-paint custom per-key colors directly on the preview |
-| **Breathing** | Smooth sine-wave pulse with adjustable `1-100%` speed |
-| **Color Cycle** | Full-spectrum hue rotation across all keys and zones |
-| **Strobe** | Crisp rhythmic flash with customizable speed |
-| **Rainbow Wave** | Pure HSV full-brightness spectrum flowing across the keyboard |
+| **Static** | Solid color, Dual Split (L/R), Gradient Sweep, or click-to-paint custom per-key colors directly on the preview |
+| **Breathing** | Smooth Sine, Dual Alternate, Heartbeat, or Center Pulse with adjustable `1-100%` speed |
+| **Color Cycle** | Global Sync, Slow Drift Wave, or Neon Step spectrum rotation across all keys and zones |
+| **Strobe** | Sharp Flash, Dual Strobe, Police Split, or Sparkle with customizable speed |
+| **Rainbow Wave** | 8 directional flows: `Left → Right`, `Right → Left`, `Center Out`, `Edges In`, `Top → Bottom`, `Bottom → Top`, `Zig-Zag`, and `Diagonal` |
 | **Music Rhythm** | Real-time Windows WASAPI loopback FFT with **Spectrum** (8-band vertical EQ), **Bass Pulse** (center-out radial shockwave), **Beat Flash** (L→R beat wave), and **9 color palettes** (`Rainbow`, `Cool`, `Bright`, `Party`, `Cyberpunk`, `Sunset`, `Ocean`, `Aurora`, `Fire`) |
 | **Wallpaper Sync** | Extracts distinct vibrant colors from your Windows 11 desktop wallpaper |
-| **Screen Ambilight** | Real-time primary monitor color sampling with brightness normalization |
+| **Screen Ambilight** | Real-time primary monitor color sampling (`Smooth Average`, `Vibrant Boost`, `Fast Reactive`) |
 | **System Health** | Dynamic color gradient driven by **GPU Temp**, **CPU Load**, or **Battery %** |
-| **Keystroke Reactive** | Instant `10 ms` global keypress flash and per-key ripple |
+| **Keystroke Reactive** | Instant `10 ms` detection with `Single Key Fade`, `Horizontal Wave`, `Ripple Burst`, and `Ambient Flash` |
 
 ---
 

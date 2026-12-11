@@ -176,24 +176,26 @@ class TestCore(unittest.TestCase):
         self.assertTrue(win.secondary_btn.isHidden())
         self.assertIn("Static Color:", win.primary_btn.text())
         self.assertTrue(win.speed_container.isHidden())
-        self.assertTrue(win.dyn_panel.isHidden())
+        self.assertFalse(win.dyn_panel.isHidden())
+        self.assertFalse(win.mode_style_panel.isHidden())
 
         win._on_mode_selected("Breathing")
         self.assertFalse(win.color_container.isHidden())
         self.assertTrue(win.secondary_btn.isHidden())
         self.assertIn("Breathing Color:", win.primary_btn.text())
         self.assertFalse(win.speed_container.isHidden())
-        self.assertTrue(win.dyn_panel.isHidden())
+        self.assertFalse(win.dyn_panel.isHidden())
 
         win._on_mode_selected("Color Cycle")
         self.assertTrue(win.color_container.isHidden())
         self.assertFalse(win.speed_container.isHidden())
-        self.assertTrue(win.dyn_panel.isHidden())
+        self.assertFalse(win.dyn_panel.isHidden())
 
         win._on_mode_selected("Rainbow Wave")
         self.assertTrue(win.color_container.isHidden())
         self.assertFalse(win.speed_container.isHidden())
-        self.assertTrue(win.dyn_panel.isHidden())
+        self.assertFalse(win.dyn_panel.isHidden())
+        self.assertGreaterEqual(win.mode_style_combo.count(), 8)
 
         win._on_mode_selected("Keystroke Reactive")
         self.assertFalse(win.color_container.isHidden())
@@ -221,6 +223,23 @@ class TestCore(unittest.TestCase):
         self.assertFalse(cfg.follow_screen_power)
         dlg.screen_power_chk.setChecked(True)
         self.assertTrue(cfg.follow_screen_power)
+
+        # Verify GitHub update UI transitions: Available -> Download -> Install
+        from aura_studio.updater import UpdateCheckResult, parse_version_tuple
+
+        self.assertGreater(parse_version_tuple("2.3.0"), parse_version_tuple("2.2.0"))
+        dlg._on_update_checked(
+            UpdateCheckResult(
+                available=True,
+                latest_version="9.9.9",
+                download_url="https://example.com/AuraStudio_Setup.exe",
+                asset_name="AuraStudio_Setup.exe",
+            )
+        )
+        self.assertFalse(dlg.update_action_btn.isHidden())
+        self.assertEqual(dlg.update_action_btn.text(), "Download v9.9.9")
+        dlg._on_download_finished(os.path.abspath(__file__), "")
+        self.assertEqual(dlg.update_action_btn.text(), "Install v9.9.9")
         dlg.close()
 
         exited = []
@@ -293,6 +312,34 @@ class TestCore(unittest.TestCase):
         self.assertIn("NP0", frame.per_key_map)
         self.assertIn("PRTSC", frame.per_key_map)
         self.assertEqual(len(KEYBOARD_LAYOUTS), 6)
+
+    def test_mode_substyles_and_beken_plugin_fallback(self) -> None:
+        from aura_studio.hardware.plugin_manager import _probe_live_hid_spec
+
+        engine = EffectEngine()
+        # Rainbow Wave sub-styles
+        for sub in ("Left → Right", "Center Out", "Top → Bottom", "Zig-Zag", "Diagonal"):
+            p = Profile(mode="Rainbow Wave", mode_styles={"Rainbow Wave": sub})
+            f = engine.compute_frame(p)
+            self.assertIn("G", f.per_key_map)
+
+        # Keystroke Reactive: Single Key Fade leaves unpressed keys off (0,0,0)
+        engine.key_sensor.trigger_key("G")
+        p_single = Profile(mode="Keystroke Reactive", mode_styles={"Keystroke Reactive": "Single Key Fade"})
+        f_single = engine.compute_frame(p_single)
+        self.assertEqual(f_single.per_key_map.get("ESC"), (0, 0, 0))
+        self.assertNotEqual(f_single.per_key_map.get("G"), (0, 0, 0))
+
+        # Horizontal Wave spreads from pressed key to neighbors
+        p_wave = Profile(mode="Keystroke Reactive", mode_styles={"Keystroke Reactive": "Horizontal Wave"})
+        f_wave = engine.compute_frame(p_wave)
+        self.assertIn("G", f_wave.per_key_map)
+
+        # BEKEN (3554:FA08) Bluetooth fallback spec synthesizes cleanly
+        spec = _probe_live_hid_spec(0x3554, 0xFA08, "BEKEN Keyboard")
+        self.assertIsNotNone(spec)
+        self.assertEqual(spec.vid, 0x3554)
+        self.assertEqual(spec.pid, 0xFA08)
 
 
 if __name__ == "__main__":

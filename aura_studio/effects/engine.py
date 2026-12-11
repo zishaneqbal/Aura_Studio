@@ -64,26 +64,30 @@ KEYBOARD_KEY_ROWS: List[List[str]] = KEYBOARD_LAYOUTS["75%"].rows
 TUF_A15_KEY_ROWS = KEYBOARD_KEY_ROWS
 
 
-def _build_key_x_positions(
+def _build_key_xy_positions(
     rows: List[List[str]] | None = None,
     width_overrides: Dict[str, float] | None = None,
-) -> Dict[str, float]:
-    """Return normalized [0.0, 1.0] horizontal center for each key across the full keyboard."""
+) -> Tuple[Dict[str, float], Dict[str, float]]:
+    """Return normalized [0.0, 1.0] (x, y) center for each key across the full keyboard."""
     target_rows = rows if rows is not None else KEYBOARD_KEY_ROWS
     overrides = width_overrides if width_overrides is not None else KEYBOARD_LAYOUTS["75%"].width_overrides
-    pos_map: Dict[str, float] = {}
-    for row in target_rows:
+    pos_x: Dict[str, float] = {}
+    pos_y: Dict[str, float] = {}
+    n_rows = max(1, len(target_rows))
+    for r_idx, row in enumerate(target_rows):
         total = sum(key_unit_width(k, overrides) for k in row)
         cursor = 0.0
+        y_val = r_idx / max(1, n_rows - 1)
         for k in row:
             w = key_unit_width(k, overrides)
             if not is_gap_token(k):
-                pos_map[k] = (cursor + w * 0.5) / max(1.0, total)
+                pos_x[k] = (cursor + w * 0.5) / max(1.0, total)
+                pos_y[k] = y_val
             cursor += w
-    return pos_map
+    return pos_x, pos_y
 
 
-KEY_X_NORM: Dict[str, float] = _build_key_x_positions()
+KEY_X_NORM, KEY_Y_NORM = _build_key_xy_positions()
 
 
 class EffectEngine:
@@ -105,6 +109,7 @@ class EffectEngine:
         self._layout_id: str = "75%"
         self._active_rows: List[List[str]] = KEYBOARD_KEY_ROWS
         self._active_x_norm: Dict[str, float] = KEY_X_NORM
+        self._active_y_norm: Dict[str, float] = KEY_Y_NORM
 
     def set_layout(self, layout_id: str) -> None:
         """Update active keyboard structure used for per-key effect calculations."""
@@ -113,7 +118,7 @@ class EffectEngine:
             return
         self._layout_id = layout_id
         self._active_rows = spec.rows
-        self._active_x_norm = _build_key_x_positions(spec.rows, spec.width_overrides)
+        self._active_x_norm, self._active_y_norm = _build_key_xy_positions(spec.rows, spec.width_overrides)
 
     def start_sensors(self) -> None:
         self.audio_sensor.start()
@@ -155,32 +160,116 @@ class EffectEngine:
 
         per_key: Dict[str, RGB] = {}
         zone: RGB = primary
+        sub_style = profile.get_mode_style(mode)
 
         if mode == "Static":
             zone = primary
-            for k, col in profile.per_key_colors.items():
-                if len(col) == 3:
-                    per_key[k] = (int(col[0]), int(col[1]), int(col[2]))
+            if sub_style == "Dual Split (L/R)":
+                for row in self._active_rows:
+                    for key in row:
+                        if not is_gap_token(key):
+                            per_key[key] = primary if self._active_x_norm.get(key, 0.5) < 0.5 else secondary
+            elif sub_style == "Gradient Sweep":
+                for row in self._active_rows:
+                    for key in row:
+                        if not is_gap_token(key):
+                            per_key[key] = lerp_rgb(primary, secondary, self._active_x_norm.get(key, 0.5))
+            if sub_style in ("Solid Zone", "Per-Key Paint"):
+                for k, col in profile.per_key_colors.items():
+                    if len(col) == 3:
+                        per_key[k] = (int(col[0]), int(col[1]), int(col[2]))
 
         elif mode == "Breathing":
-            wave = 0.5 - 0.5 * math.cos(t * 2.2)
-            zone = lerp_rgb((0, 0, 0), primary, wave)
+            if sub_style == "Dual Alternate":
+                cyc = (t * 0.7) % 2.0
+                wave = 0.5 - 0.5 * math.cos(cyc * math.pi * 2.0)
+                col_a = primary if cyc < 1.0 else secondary
+                zone = lerp_rgb((0, 0, 0), col_a, wave)
+            elif sub_style == "Heartbeat":
+                ph = (t * 0.85) % 1.0
+                pulse = math.exp(-((ph - 0.16) / 0.06) ** 2) + 0.75 * math.exp(-((ph - 0.34) / 0.07) ** 2)
+                zone = lerp_rgb((0, 0, 0), primary, min(1.0, pulse))
+            elif sub_style == "Center Pulse":
+                wave = 0.5 - 0.5 * math.cos(t * 2.2)
+                zone = lerp_rgb((0, 0, 0), primary, wave)
+                for row in self._active_rows:
+                    for key in row:
+                        if not is_gap_token(key):
+                            dist = abs(self._active_x_norm.get(key, 0.5) - 0.5) * 2.0
+                            lvl = max(0.0, min(1.0, wave * (1.15 - dist * 0.65)))
+                            per_key[key] = lerp_rgb((0, 0, 0), primary, lvl)
+            else:  # Smooth Sine
+                wave = 0.5 - 0.5 * math.cos(t * 2.2)
+                zone = lerp_rgb((0, 0, 0), primary, wave)
 
         elif mode == "Color Cycle":
-            zone = hsv_to_rgb((t * 0.14) % 1.0, 1.0, 1.0)
+            if sub_style == "Slow Drift Wave":
+                zone = hsv_to_rgb((t * 0.14) % 1.0, 1.0, 1.0)
+                for row in self._active_rows:
+                    for key in row:
+                        if not is_gap_token(key):
+                            x = self._active_x_norm.get(key, 0.5)
+                            per_key[key] = hsv_to_rgb((t * 0.14 + x * 0.28) % 1.0, 1.0, 1.0)
+            elif sub_style == "Neon Step":
+                step_idx = int(t * 0.9) % 6
+                zone = hsv_to_rgb(step_idx / 6.0, 1.0, 1.0)
+            else:  # Global Sync
+                zone = hsv_to_rgb((t * 0.14) % 1.0, 1.0, 1.0)
 
         elif mode == "Strobe":
-            on = (int(t * 4.5) % 2) == 0
-            zone = primary if on else (0, 0, 0)
+            if sub_style == "Dual Strobe":
+                step = int(t * 4.5) % 4
+                zone = primary if step == 0 else (secondary if step == 2 else (0, 0, 0))
+            elif sub_style == "Police Split":
+                on_left = (int(t * 5.0) % 2) == 0
+                zone = primary if on_left else secondary
+                for row in self._active_rows:
+                    for key in row:
+                        if not is_gap_token(key):
+                            is_left = self._active_x_norm.get(key, 0.5) < 0.5
+                            if is_left == on_left:
+                                per_key[key] = primary if is_left else secondary
+                            else:
+                                per_key[key] = (0, 0, 0)
+            elif sub_style == "Sparkle":
+                tick = int(t * 9.0)
+                zone = lerp_rgb((0, 0, 0), primary, 0.25)
+                for row in self._active_rows:
+                    for key in row:
+                        if not is_gap_token(key):
+                            h = (hash((key, tick)) & 0xFF) / 255.0
+                            per_key[key] = secondary if h > 0.82 else (primary if h > 0.65 else (4, 6, 12))
+            else:  # Sharp Flash
+                on = (int(t * 4.5) % 2) == 0
+                zone = primary if on else (0, 0, 0)
 
         elif mode == "Rainbow Wave":
             zone = hsv_to_rgb((t * 0.26) % 1.0, 1.0, 1.0)
-            for row in self._active_rows:
+            n_rows = max(1, len(self._active_rows))
+            for r_idx, row in enumerate(self._active_rows):
                 for key in row:
                     if is_gap_token(key):
                         continue
-                    x_norm = self._active_x_norm.get(key, 0.5)
-                    hue = (x_norm * 0.85 + t * 0.30) % 1.0
+                    x = self._active_x_norm.get(key, 0.5)
+                    y = self._active_y_norm.get(key, 0.5)
+                    if sub_style in ("Right → Left", "Right -> Left"):
+                        hue = (x * 0.85 + t * 0.30) % 1.0
+                    elif sub_style == "Center Out":
+                        hue = (abs(x - 0.5) * 1.7 - t * 0.34) % 1.0
+                    elif sub_style == "Edges In":
+                        hue = (abs(x - 0.5) * 1.7 + t * 0.34) % 1.0
+                    elif sub_style in ("Top → Bottom", "Top -> Bottom"):
+                        hue = (y * 0.85 - t * 0.30) % 1.0
+                    elif sub_style in ("Bottom → Top", "Bottom -> Top"):
+                        hue = (y * 0.85 + t * 0.30) % 1.0
+                    elif sub_style == "Zig-Zag":
+                        zig = x if (r_idx % 2 == 0) else (1.0 - x)
+                        pos = (r_idx / n_rows) + zig * 0.25
+                        hue = (pos * 0.85 - t * 0.34) % 1.0
+                    elif sub_style == "Diagonal":
+                        hue = ((x * 0.65 + y * 0.35) * 0.9 - t * 0.30) % 1.0
+                    else:  # Left -> Right
+                        hue = (x * 0.85 - t * 0.30) % 1.0
                     per_key[key] = hsv_to_rgb(hue, 1.0, 1.0)
 
         elif mode == "Music Rhythm":
@@ -302,8 +391,18 @@ class EffectEngine:
                 zone = palette[0] if palette else primary
 
         elif mode == "Screen Ambilight":
-            eff_smooth = min(0.95, max(0.05, profile.ambilight_smoothing * (0.4 + 0.8 * (speed_pct / 100.0))))
-            zone = self.ambilight_sensor.sample(smoothing=eff_smooth)
+            base_sm = profile.ambilight_smoothing
+            if sub_style == "Fast Reactive":
+                eff_smooth = min(0.95, max(0.35, base_sm * 1.8))
+                zone = self.ambilight_sensor.sample(smoothing=eff_smooth)
+            elif sub_style == "Vibrant Boost":
+                eff_smooth = min(0.95, max(0.05, base_sm * (0.4 + 0.8 * (speed_pct / 100.0))))
+                raw_z = self.ambilight_sensor.sample(smoothing=eff_smooth)
+                h, s, v = colorsys.rgb_to_hsv(raw_z[0] / 255.0, raw_z[1] / 255.0, raw_z[2] / 255.0)
+                zone = hsv_to_rgb(h, min(1.0, s * 1.35), min(1.0, v * 1.15))
+            else:  # Smooth Average
+                eff_smooth = min(0.95, max(0.05, base_sm * (0.4 + 0.8 * (speed_pct / 100.0))))
+                zone = self.ambilight_sensor.sample(smoothing=eff_smooth)
 
         elif mode == "System Health":
             src = profile.health_source
@@ -320,16 +419,61 @@ class EffectEngine:
         elif mode == "Keystroke Reactive":
             eff_decay = max(180, int(profile.reactive_decay_ms * (1.5 - 0.7 * (speed_pct / 100.0))))
             global_lvl, active_keys = self.key_sensor.get_activity(decay_ms=eff_decay)
-            base_dim = lerp_rgb((0, 0, 0), primary, 0.22)
-            # Hold peak flash briefly before decaying so taps pop clearly
             g_flash = min(1.0, global_lvl * 1.5)
-            zone = lerp_rgb(base_dim, secondary, g_flash)
-            for row in self._active_rows:
-                for key in row:
-                    if is_gap_token(key):
-                        continue
-                    klvl = min(1.0, active_keys.get(key, 0.0) * 1.5)
-                    per_key[key] = lerp_rgb(base_dim, secondary, klvl)
+            if sub_style == "Ambient Flash":
+                base_dim = lerp_rgb((0, 0, 0), primary, 0.22)
+                zone = lerp_rgb(base_dim, secondary, g_flash)
+                for row in self._active_rows:
+                    for key in row:
+                        if is_gap_token(key):
+                            continue
+                        klvl = min(1.0, active_keys.get(key, 0.0) * 1.5)
+                        per_key[key] = lerp_rgb(base_dim, secondary, klvl)
+            elif sub_style == "Horizontal Wave":
+                zone = lerp_rgb((0, 0, 0), secondary, g_flash)
+                for row in self._active_rows:
+                    for key in row:
+                        if is_gap_token(key):
+                            continue
+                        kx = self._active_x_norm.get(key, 0.5)
+                        best = 0.0
+                        for src_key, life in active_keys.items():
+                            sx = self._active_x_norm.get(src_key)
+                            if sx is None:
+                                continue
+                            age = 1.0 - life
+                            wave_front = age * 1.05
+                            band = math.exp(-((abs(kx - sx) - wave_front) / 0.11) ** 2)
+                            best = max(best, band * (life ** 0.75))
+                        per_key[key] = lerp_rgb((0, 0, 0), lerp_rgb(primary, secondary, min(1.0, best * 1.3)), min(1.0, best * 1.4))
+            elif sub_style == "Ripple Burst":
+                zone = lerp_rgb((0, 0, 0), secondary, g_flash)
+                for row in self._active_rows:
+                    for key in row:
+                        if is_gap_token(key):
+                            continue
+                        kx = self._active_x_norm.get(key, 0.5)
+                        ky = self._active_y_norm.get(key, 0.5)
+                        best = 0.0
+                        for src_key, life in active_keys.items():
+                            sx = self._active_x_norm.get(src_key)
+                            sy = self._active_y_norm.get(src_key)
+                            if sx is None or sy is None:
+                                continue
+                            age = 1.0 - life
+                            dist = math.sqrt((kx - sx) ** 2 + ((ky - sy) * 0.65) ** 2)
+                            wave_front = age * 0.95
+                            band = math.exp(-((dist - wave_front) / 0.11) ** 2)
+                            best = max(best, band * (life ** 0.75))
+                        per_key[key] = lerp_rgb((0, 0, 0), lerp_rgb(primary, secondary, min(1.0, best * 1.3)), min(1.0, best * 1.4))
+            else:  # Single Key Fade (all keys off except pressed key)
+                zone = lerp_rgb((0, 0, 0), secondary, g_flash)
+                for row in self._active_rows:
+                    for key in row:
+                        if is_gap_token(key):
+                            continue
+                        klvl = min(1.0, active_keys.get(key, 0.0) * 1.5)
+                        per_key[key] = lerp_rgb((0, 0, 0), secondary, klvl)
 
         # Smooth 1-zone transitions slightly for slow ambient modes, but keep reactive/beat modes instant
         if mode not in ("Strobe", "Static", "Keystroke Reactive", "Music Rhythm"):

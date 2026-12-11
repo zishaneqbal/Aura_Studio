@@ -1,4 +1,4 @@
-"""Lighting effect engine for TUF Aura Studio."""
+"""Lighting effect engine for Aura Studio."""
 
 from .engine import EffectEngine, EffectFrame, hsv_to_rgb, lerp_rgb
 

@@ -32,7 +32,34 @@ DEFAULT_MODES = [
     "Keystroke Reactive",
 ]
 
+MODE_STYLE_OPTIONS: Dict[str, Tuple[str, ...]] = {
+    "Static": ("Solid Zone", "Dual Split (L/R)", "Gradient Sweep", "Per-Key Paint"),
+    "Breathing": ("Smooth Sine", "Dual Alternate", "Heartbeat", "Center Pulse"),
+    "Color Cycle": ("Global Sync", "Slow Drift Wave", "Neon Step"),
+    "Strobe": ("Sharp Flash", "Dual Strobe", "Police Split", "Sparkle"),
+    "Rainbow Wave": (
+        "Left → Right",
+        "Right → Left",
+        "Center Out",
+        "Edges In",
+        "Top → Bottom",
+        "Bottom → Top",
+        "Zig-Zag",
+        "Diagonal",
+    ),
+    "Music Rhythm": ("Spectrum", "Bass Pulse", "Beat Flash"),
+    "Screen Ambilight": ("Smooth Average", "Vibrant Boost", "Fast Reactive"),
+    "System Health": ("GPU Temp", "CPU Load", "Battery"),
+    "Keystroke Reactive": ("Single Key Fade", "Horizontal Wave", "Ripple Burst", "Ambient Flash"),
+}
+
 RELEASE_NOTES: Dict[str, List[str]] = {
+    "2.3.0": [
+        "Added selectable Mode Types across lighting modes, including 8 Rainbow Wave directions (Left to Right, Right to Left, Center Out, Edges In, Top to Bottom, Bottom to Top, Zig-Zag, Diagonal) and 4 Keystroke Reactive styles (Single Key Fade, Horizontal Wave, Ripple Burst, Ambient Flash).",
+        "Upgraded the entire UI and dropdown menus to an Optical Liquid Glass design with multi-stop depth gradients, directional specular highlights, compact non-overlapping dropdowns, and glass keycaps.",
+        "Upgraded the Hardware Plugin Downloader with multi-mode chipset templates and live HID descriptor probing (including Bluetooth BEKEN keyboards), plus instant WM_DEVICECHANGE automatic hardware re-detection.",
+        "Added periodic GitHub update checking (with a Settings icon badge dot), in-app downloader, and 1-click Silent Installer under App Settings, plus clean Ctrl + C terminal exit support.",
+    ],
     "2.2.0": [
         "Added automatic keyboard size and structure detection (60%, 65%, 75%, TKL 80%, 96% / Laptop Numpad, and 100% Full-Size) via BIOS hardware identification, HID LampArray, and product matching, plus a manual layout override in Settings.",
         "Live keyboard preview prioritizes your built-in laptop layout in All Devices mode while syncing all connected keyboards, and adapts to your external keyboard when External Only is selected.",
@@ -86,6 +113,26 @@ class Profile:
     health_source: str = "GPU Temp"  # GPU Temp | CPU Load | Battery
     reactive_decay_ms: int = 350
     per_key_colors: Dict[str, List[int]] = field(default_factory=dict)
+    mode_styles: Dict[str, str] = field(default_factory=dict)
+
+    def get_mode_style(self, mode: str | None = None) -> str:
+        m = mode or self.mode
+        if m == "Music Rhythm":
+            return self.music_style
+        if m == "System Health":
+            return self.health_source
+        opts = MODE_STYLE_OPTIONS.get(m, ())
+        val = self.mode_styles.get(m, "")
+        if val in opts:
+            return val
+        return opts[0] if opts else ""
+
+    def set_mode_style(self, mode: str, style: str) -> None:
+        if mode == "Music Rhythm":
+            self.music_style = style
+        elif mode == "System Health":
+            self.health_source = style
+        self.mode_styles[mode] = style
 
 
 def _default_profiles() -> Dict[str, Profile]:

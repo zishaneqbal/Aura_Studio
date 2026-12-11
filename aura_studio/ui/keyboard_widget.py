@@ -143,10 +143,12 @@ class KeyboardWidget(QWidget):
         if (w, h) != self._cached_size:
             self._rebuild_geometry(w, h)
 
-        # Translucent liquid-glass chassis background
-        painter.setBrush(QColor(12, 16, 28, 175))
-        painter.setPen(QPen(QColor(255, 255, 255, 32), 1.4))
-        painter.drawRoundedRect(QRectF(1, 1, w - 2, h - 2), 13, 13)
+        # Optical Liquid Glass chassis background with top specular rim
+        painter.setBrush(QColor(12, 15, 24, 192))
+        painter.setPen(QPen(QColor(255, 255, 255, 36), 1.4))
+        painter.drawRoundedRect(QRectF(1, 1, w - 2, h - 2), 14, 14)
+        painter.setPen(QPen(QColor(255, 255, 255, 72), 1.2))
+        painter.drawLine(QRectF(14, 1.5, max(0, w - 28), 0).topLeft(), QRectF(14, 1.5, max(0, w - 28), 0).topRight())
 
         painter.setFont(self._key_font)
         scale = self._brightness
@@ -159,16 +161,24 @@ class KeyboardWidget(QWidget):
             g = int(raw_rgb[1] * scale)
             b = int(raw_rgb[2] * scale)
 
-            glow = QColor(max(35, r), max(40, g), max(52, b), border_alpha)
+            glow = QColor(max(38, r), max(44, g), max(58, b), border_alpha)
             fill = QColor(
                 18 + int(r * 0.45),
                 21 + int(g * 0.45),
-                29 + int(b * 0.45),
-                210,
+                30 + int(b * 0.45),
+                215,
             )
             painter.setBrush(fill)
-            painter.setPen(QPen(glow, 1.4))
+            painter.setPen(QPen(glow, 1.35))
             painter.drawRoundedRect(rect, 6, 6)
+            # Subtle top glass specular highlight on each keycap
+            painter.setPen(QPen(QColor(255, 255, 255, 42 + int(45 * scale)), 1.0))
+            painter.drawLine(
+                int(rect.left() + 4),
+                int(rect.top() + 1),
+                int(rect.right() - 4),
+                int(rect.top() + 1),
+            )
 
             painter.setPen(QColor(235, 242, 252, text_alpha))
             label = _KEY_DISPLAY_LABELS.get(key_name, key_name if len(key_name) <= 5 else key_name[:4])

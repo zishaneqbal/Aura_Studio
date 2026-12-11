@@ -1,4 +1,4 @@
-"""PySide6 UI components for TUF Aura Studio."""
+"""PySide6 UI components for Aura Studio."""
 
 from .main_window import MainWindow
 from .tray import AuraTrayIcon

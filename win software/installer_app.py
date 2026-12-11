@@ -371,11 +371,63 @@ class InstallerDialog(QDialog):
         self.accept()
 
 
+def _run_silent_update() -> None:
+    """Silently update an existing Aura Studio installation and relaunch it."""
+    import time
+
+    install_dir = DEFAULT_INSTALL_DIR
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, UNINSTALL_REG) as key:
+            loc, _ = winreg.QueryValueEx(key, "InstallLocation")
+            if isinstance(loc, str) and loc.strip():
+                install_dir = Path(loc.strip())
+    except OSError:
+        pass
+
+    time.sleep(0.8)
+    try:
+        subprocess.run(
+            ["taskkill", "/F", "/IM", "AuraStudio.exe"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+        time.sleep(0.4)
+    except Exception:
+        pass
+
+    src_exe = _resource_path("AuraStudio.exe")
+    if not src_exe.exists():
+        return
+
+    install_dir.mkdir(parents=True, exist_ok=True)
+    dest_exe = install_dir / "AuraStudio.exe"
+    shutil.copy2(src_exe, dest_exe)
+
+    src_ico = _resource_path("aura_studio.ico")
+    if src_ico.exists():
+        shutil.copy2(src_ico, install_dir / "aura_studio.ico")
+
+    uninstaller_exe = install_dir / "AuraStudio_Setup.exe"
+    if getattr(sys, "frozen", False):
+        try:
+            shutil.copy2(sys.executable, uninstaller_exe)
+        except Exception:
+            pass
+
+    _register_uninstall(dest_exe, uninstaller_exe)
+    _refresh_shell_icons()
+    subprocess.Popen([str(dest_exe)], cwd=str(install_dir))
+
+
 def main() -> int:
     try:
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("AuraStudio.Setup.2")
     except Exception:
         pass
+    if "--silent-update" in sys.argv:
+        _run_silent_update()
+        return 0
     app = QApplication(sys.argv)
     app.setWindowIcon(create_aura_logo_icon())
     if "--uninstall" in sys.argv:

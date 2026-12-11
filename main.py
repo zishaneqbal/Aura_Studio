@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ctypes
+import signal
 import sys
 
 from PySide6.QtWidgets import QApplication
@@ -20,6 +21,7 @@ def main() -> int:
     except Exception:
         pass
 
+    signal.signal(signal.SIGINT, signal.SIG_DFL)
     app = QApplication(sys.argv)
     app.setApplicationName("Aura Studio")
     app.setWindowIcon(create_aura_logo_icon())

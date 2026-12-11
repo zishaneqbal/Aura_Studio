@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import threading
+from pathlib import Path
 from typing import Callable, Optional
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
+    QApplication,
     QCheckBox,
     QComboBox,
     QDialog,
@@ -25,6 +28,12 @@ from aura_studio.config import AppConfig, save_config, set_windows_autostart
 from aura_studio.hardware import RGBController
 from aura_studio.hardware.controller import list_usb_hid_keyboards
 from aura_studio.hardware.plugin_manager import download_plugin_for_device
+from aura_studio.updater import (
+    UpdateCheckResult,
+    check_for_updates,
+    download_update,
+    launch_update_installer,
+)
 
 from .theme import create_aura_logo_icon, get_aura_qss
 
@@ -32,12 +41,17 @@ from .theme import create_aura_logo_icon, get_aura_qss
 class SettingsDialog(QDialog):
     """Modal dialog for Devices, Hardware Plugins, and App Settings."""
 
+    _updateChecked = Signal(object)
+    _downloadProgress = Signal(int)
+    _downloadFinished = Signal(str, str)
+
     def __init__(
         self,
         config: AppConfig,
         controller: RGBController,
         on_status_changed: Optional[Callable[[], None]] = None,
         on_fps_changed: Optional[Callable[[int], None]] = None,
+        cached_update: Optional[UpdateCheckResult] = None,
         parent=None,
     ) -> None:
         super().__init__(parent)
@@ -45,6 +59,12 @@ class SettingsDialog(QDialog):
         self.controller = controller
         self._on_status_changed = on_status_changed
         self._on_fps_changed = on_fps_changed
+        self._pending_update: Optional[UpdateCheckResult] = None
+        self._downloaded_update_path: Optional[Path] = None
+
+        self._updateChecked.connect(self._on_update_checked)
+        self._downloadProgress.connect(self._on_download_progress)
+        self._downloadFinished.connect(self._on_download_finished)
 
         self.setWindowTitle("Aura Studio - Devices & Settings")
         self.setWindowIcon(create_aura_logo_icon(32))
@@ -54,6 +74,14 @@ class SettingsDialog(QDialog):
 
         self._build_ui()
         self.refresh_devices()
+        for cb in (self.target_combo, self.fps_combo, self.layout_combo):
+            try:
+                cb.setFocusPolicy(Qt.ClickFocus)
+                cb.view().setSpacing(2)
+            except Exception:
+                pass
+        if cached_update is not None and cached_update.available:
+            self._on_update_checked(cached_update)
 
     def _build_ui(self) -> None:
         lay = QVBoxLayout(self)
@@ -222,6 +250,20 @@ class SettingsDialog(QDialog):
         layout_row.addStretch()
         c_lay.addLayout(layout_row)
 
+        upd_row = QHBoxLayout()
+        self.check_update_btn = QPushButton("Check for Updates")
+        self.check_update_btn.clicked.connect(self._on_check_updates_clicked)
+        self.update_action_btn = QPushButton("Download Update")
+        self.update_action_btn.setObjectName("AccentBtn")
+        self.update_action_btn.setVisible(False)
+        self.update_action_btn.clicked.connect(self._on_update_action_clicked)
+        self.update_status_lbl = QLabel(f"Current: v{APP_VERSION}")
+        self.update_status_lbl.setStyleSheet("color:#949BAA; font-size:12px;")
+        upd_row.addWidget(self.check_update_btn)
+        upd_row.addWidget(self.update_action_btn)
+        upd_row.addWidget(self.update_status_lbl, 1)
+        c_lay.addLayout(upd_row)
+
         c_lay.addStretch()
         lay.addWidget(card)
         return tab
@@ -351,3 +393,68 @@ class SettingsDialog(QDialog):
             save_config(self.cfg)
             if self._on_status_changed:
                 self._on_status_changed()
+
+    def _on_check_updates_clicked(self) -> None:
+        self.check_update_btn.setEnabled(False)
+        self.update_action_btn.setVisible(False)
+        self._downloaded_update_path = None
+        self.update_status_lbl.setText("Checking GitHub for updates...")
+        threading.Thread(
+            target=lambda: self._updateChecked.emit(check_for_updates(APP_VERSION)),
+            daemon=True,
+        ).start()
+
+    def _on_update_checked(self, res: UpdateCheckResult) -> None:
+        self.check_update_btn.setEnabled(True)
+        self._pending_update = res
+        if res.error:
+            self.update_status_lbl.setText(res.error)
+            return
+        if res.available:
+            self.update_status_lbl.setText(f"Update available: v{res.latest_version}")
+            self.update_action_btn.setText(f"Download v{res.latest_version}")
+            self.update_action_btn.setEnabled(True)
+            self.update_action_btn.setVisible(True)
+        else:
+            self.update_status_lbl.setText(f"Up to date (v{res.latest_version})")
+
+    def _on_update_action_clicked(self) -> None:
+        if self._downloaded_update_path is not None and self._downloaded_update_path.exists():
+            launch_update_installer(self._downloaded_update_path)
+            app = QApplication.instance()
+            if app is not None:
+                app.quit()
+            return
+
+        if not self._pending_update or not self._pending_update.download_url:
+            return
+        url = self._pending_update.download_url
+        asset_name = self._pending_update.asset_name or "AuraStudio_Setup.exe"
+        self.update_action_btn.setEnabled(False)
+        self.check_update_btn.setEnabled(False)
+        self.update_status_lbl.setText("Downloading update... 0%")
+
+        def _worker() -> None:
+            try:
+                dest = download_update(url, asset_name, progress_cb=self._downloadProgress.emit)
+                self._downloadFinished.emit(str(dest), "")
+            except Exception as exc:
+                self._downloadFinished.emit("", str(exc))
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def _on_download_progress(self, pct: int) -> None:
+        self.update_status_lbl.setText(f"Downloading update... {pct}%")
+
+    def _on_download_finished(self, path_str: str, err: str) -> None:
+        self.check_update_btn.setEnabled(True)
+        if err or not path_str:
+            self.update_action_btn.setEnabled(True)
+            self.update_status_lbl.setText(f"Download failed: {err}")
+            return
+        self._downloaded_update_path = Path(path_str)
+        ver = self._pending_update.latest_version if self._pending_update else "new"
+        self.update_action_btn.setText(f"Install v{ver}")
+        self.update_action_btn.setEnabled(True)
+        self.update_action_btn.setVisible(True)
+        self.update_status_lbl.setText(f"Ready to install v{ver}")
