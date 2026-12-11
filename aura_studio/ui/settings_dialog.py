@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import threading
 from pathlib import Path
 from typing import Callable, Optional
@@ -35,7 +36,7 @@ from aura_studio.updater import (
     launch_update_installer,
 )
 
-from .theme import create_aura_logo_icon, get_aura_qss
+from .theme import apply_expo_reveal, create_aura_logo_icon, get_aura_qss
 
 
 class SettingsDialog(QDialog):
@@ -80,16 +81,19 @@ class SettingsDialog(QDialog):
                 cb.view().setSpacing(2)
             except Exception:
                 pass
-        if cached_update is not None and cached_update.available:
+        if cached_update is not None:
             self._on_update_checked(cached_update)
+        elif os.environ.get("QT_QPA_PLATFORM") != "offscreen":
+            self._on_check_updates_clicked()
+        apply_expo_reveal(self, duration_ms=900)
 
     def _build_ui(self) -> None:
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(16, 16, 16, 14)
-        lay.setSpacing(12)
+        lay.setContentsMargins(20, 16, 20, 16)
+        lay.setSpacing(16)
 
         cols = QHBoxLayout()
-        cols.setSpacing(12)
+        cols.setSpacing(16)
         cols.addWidget(self._build_devices_tab(), 3)
         cols.addWidget(self._build_app_settings_tab(), 2)
         lay.addLayout(cols, 1)
@@ -157,10 +161,7 @@ class SettingsDialog(QDialog):
         hdr_row.addStretch()
 
         self.download_plugins_btn = QPushButton("Download Needed Plugins")
-        self.download_plugins_btn.setStyleSheet(
-            "background-color: #00D2FF; color: #071018; border: none; "
-            "border-radius: 8px; padding: 5px 12px; font-weight: 700;"
-        )
+        self.download_plugins_btn.setObjectName("AccentBtn")
         self.download_plugins_btn.clicked.connect(self._on_download_plugins)
         hdr_row.addWidget(self.download_plugins_btn)
         ext_lay.addLayout(hdr_row)
@@ -421,9 +422,15 @@ class SettingsDialog(QDialog):
     def _on_update_action_clicked(self) -> None:
         if self._downloaded_update_path is not None and self._downloaded_update_path.exists():
             launch_update_installer(self._downloaded_update_path)
-            app = QApplication.instance()
-            if app is not None:
-                app.quit()
+            p = self.parent()
+            if p is not None and hasattr(p, "force_quit"):
+                p.force_quit()
+            if p is not None and getattr(p, "_on_exit_requested", None):
+                p._on_exit_requested()
+            else:
+                app = QApplication.instance()
+                if app is not None:
+                    app.quit()
             return
 
         if not self._pending_update or not self._pending_update.download_url:

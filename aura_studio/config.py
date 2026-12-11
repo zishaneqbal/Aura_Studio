@@ -54,6 +54,13 @@ MODE_STYLE_OPTIONS: Dict[str, Tuple[str, ...]] = {
 }
 
 RELEASE_NOTES: Dict[str, List[str]] = {
+    "2.3.1": [
+        "Upgraded the entire UI to the Dark Optical Liquid Glass design system across all cards, sidebars, dropdowns, checkboxes, and full-pill buttons/badges.",
+        "Added custom-painted OpticalSlider controls with aligned Brightness and Effect Speed tracks, recessed wells, and frosted glass thumbs.",
+        "Added Space Grotesk, Inter, and monospace HUD typography along with smooth OutExpo (0.9s) window reveal animations.",
+        "Synced app background ambient aurora brightness with your keyboard brightness level.",
+        "Improved in-app GitHub updater to auto-check in Settings and cleanly restart Aura Studio after silent installation.",
+    ],
     "2.3.0": [
         "Added selectable Mode Types across lighting modes, including 8 Rainbow Wave directions (Left to Right, Right to Left, Center Out, Edges In, Top to Bottom, Bottom to Top, Zig-Zag, Diagonal) and 4 Keystroke Reactive styles (Single Key Fade, Horizontal Wave, Ripple Burst, Ambient Flash).",
         "Upgraded the entire UI and dropdown menus to an Optical Liquid Glass design with multi-stop depth gradients, directional specular highlights, compact non-overlapping dropdowns, and glass keycaps.",

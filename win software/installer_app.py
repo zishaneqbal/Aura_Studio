@@ -11,7 +11,7 @@ import sys
 import winreg
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
@@ -252,10 +252,6 @@ class InstallerDialog(QDialog):
         self.progress.setValue(0)
         self.progress.setTextVisible(False)
         self.progress.setFixedHeight(8)
-        self.progress.setStyleSheet(
-            "QProgressBar { background: rgba(255,255,255,18); border-radius: 4px; } "
-            "QProgressBar::chunk { background: qlineargradient(x1:0,y1:0,x2:1,y2:0, stop:0 #00D2FF, stop:1 #7C5CFF); border-radius: 4px; }"
-        )
         root.addWidget(self.progress)
 
         # Action Buttons
@@ -376,13 +372,21 @@ def _run_silent_update() -> None:
     import time
 
     install_dir = DEFAULT_INSTALL_DIR
-    try:
-        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, UNINSTALL_REG) as key:
-            loc, _ = winreg.QueryValueEx(key, "InstallLocation")
-            if isinstance(loc, str) and loc.strip():
-                install_dir = Path(loc.strip())
-    except OSError:
-        pass
+    if "--target-dir" in sys.argv:
+        try:
+            idx = sys.argv.index("--target-dir")
+            if idx + 1 < len(sys.argv) and sys.argv[idx + 1].strip():
+                install_dir = Path(sys.argv[idx + 1].strip())
+        except Exception:
+            pass
+    else:
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, UNINSTALL_REG) as key:
+                loc, _ = winreg.QueryValueEx(key, "InstallLocation")
+                if isinstance(loc, str) and loc.strip():
+                    install_dir = Path(loc.strip())
+        except OSError:
+            pass
 
     time.sleep(0.8)
     try:
@@ -417,7 +421,8 @@ def _run_silent_update() -> None:
 
     _register_uninstall(dest_exe, uninstaller_exe)
     _refresh_shell_icons()
-    subprocess.Popen([str(dest_exe)], cwd=str(install_dir))
+    flags = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+    subprocess.Popen([str(dest_exe)], cwd=str(install_dir), creationflags=flags)
 
 
 def main() -> int:

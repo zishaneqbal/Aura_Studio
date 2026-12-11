@@ -30,7 +30,6 @@ from PySide6.QtWidgets import (
     QProgressBar,
     QPushButton,
     QSizePolicy,
-    QSlider,
     QVBoxLayout,
     QWidget,
 )
@@ -59,7 +58,13 @@ from aura_studio.updater import UpdateCheckResult, check_for_updates
 
 from .keyboard_widget import KeyboardWidget
 from .settings_dialog import SettingsDialog
-from .theme import create_aura_logo_icon, create_aura_logo_pixmap, get_aura_qss
+from .theme import (
+    OpticalSlider,
+    apply_expo_reveal,
+    create_aura_logo_icon,
+    create_aura_logo_pixmap,
+    get_aura_qss,
+)
 
 QUICK_PRESETS = [
     ("Cyan", [0, 212, 255]),
@@ -109,40 +114,45 @@ class LiquidBackdrop(QWidget):
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
         self._accent: Tuple[int, int, int] = (0, 212, 255)
+        self._brightness: float = 1.0
         self._t0 = time.monotonic()
         self._last_render = 0.0
         self._cache: Optional[QPixmap] = None
 
-    def set_accent(self, rgb: Tuple[int, int, int]) -> None:
+    def set_accent(self, rgb: Tuple[int, int, int], brightness: float = 1.0) -> None:
         self._accent = rgb
+        self._brightness = max(0.0, min(1.0, float(brightness)))
 
     def _render_lowres(self) -> QPixmap:
         bw, bh = 96, 60
         pm = QPixmap(bw, bh)
-        pm.fill(QColor(8, 10, 16))
+        pm.fill(QColor(8, 10, 18))
+        if self._brightness <= 0.005:
+            return pm
         p = QPainter(pm)
         p.setRenderHint(QPainter.Antialiasing)
         t = time.monotonic() - self._t0
 
         ar, ag, ab = self._accent
+        b = self._brightness
         blobs = [
             (
                 bw * (0.22 + 0.12 * math.sin(t * 0.35)),
                 bh * (0.25 + 0.14 * math.cos(t * 0.28)),
                 bw * 0.50,
-                QColor(ar, ag, ab, 50),
+                QColor(ar, ag, ab, int(52 * b)),
             ),
             (
                 bw * (0.78 + 0.10 * math.cos(t * 0.31)),
                 bh * (0.30 + 0.15 * math.sin(t * 0.24)),
                 bw * 0.46,
-                QColor(124, 92, 255, 44),
+                QColor(59, 130, 246, int(44 * b)),
             ),
             (
                 bw * (0.52 + 0.16 * math.sin(t * 0.22 + 1.5)),
                 bh * (0.82 + 0.10 * math.cos(t * 0.27)),
                 bw * 0.46,
-                QColor(0, 180, 220, 36),
+                QColor(37, 99, 235, int(38 * b)),
             ),
         ]
 
@@ -309,6 +319,7 @@ class MainWindow(QMainWindow):
         QTimer.singleShot(5000, self._trigger_update_check)
 
         QTimer.singleShot(450, self._check_release_notes_popup)
+        apply_expo_reveal(self, duration_ms=900)
 
     @property
     def active_profile(self) -> Profile:
@@ -318,8 +329,8 @@ class MainWindow(QMainWindow):
         self._backdrop = LiquidBackdrop()
         self.setCentralWidget(self._backdrop)
         main_layout = QVBoxLayout(self._backdrop)
-        main_layout.setContentsMargins(16, 14, 16, 14)
-        main_layout.setSpacing(12)
+        main_layout.setContentsMargins(20, 16, 20, 16)
+        main_layout.setSpacing(16)
 
         # --- Top Header Bar ---
         header = QHBoxLayout()
@@ -342,8 +353,14 @@ class MainWindow(QMainWindow):
 
         self.status_lbl = QLabel()
         self.status_lbl.setStyleSheet(
-            "background:rgba(16, 21, 34, 190); border:1px solid rgba(255, 255, 255, 26); "
-            "border-radius:16px; padding:6px 14px; color:#B0BED6; font-weight:600; font-size:12px;"
+            "font-family: 'Cascadia Mono', 'Consolas', monospace; "
+            "background: qlineargradient(x1:0,y1:0,x2:0,y2:1, "
+            "stop:0 rgba(255,255,255,22), stop:0.28 rgba(255,255,255,5), "
+            "stop:0.6 rgba(16,19,29,224), stop:1 rgba(10,12,20,242)); "
+            "border:1px solid rgba(255,255,255,38); "
+            "border-top:1.5px solid rgba(255,255,255,96); "
+            "border-bottom:1px solid rgba(255,255,255,18); "
+            "border-radius:16px; padding:6px 14px; color:#949BAA; font-weight:600; font-size:11px;"
         )
         header.addWidget(self.status_lbl)
 
@@ -363,7 +380,7 @@ class MainWindow(QMainWindow):
         self._update_dot.setFixedSize(9, 9)
         self._update_dot.move(25, 2)
         self._update_dot.setStyleSheet(
-            "background-color: #00E676; border: 1.5px solid #080A12; border-radius: 4px;"
+            "background-color: #10B981; border: 1.5px solid #080A12; border-radius: 4px;"
         )
         self._update_dot.setAttribute(Qt.WA_TransparentForMouseEvents, True)
         self._update_dot.hide()
@@ -373,15 +390,15 @@ class MainWindow(QMainWindow):
 
         # --- Body: Left Menu Bar (Profiles + Lighting Modes) + Right Workspace ---
         body = QHBoxLayout()
-        body.setSpacing(12)
+        body.setSpacing(16)
 
         sidebar = QFrame()
-        sidebar.setObjectName("GlassCard")
+        sidebar.setObjectName("SidebarCard")
         sidebar.setMinimumWidth(190)
         sidebar.setMaximumWidth(245)
         side_lay = QVBoxLayout(sidebar)
-        side_lay.setContentsMargins(12, 12, 12, 12)
-        side_lay.setSpacing(6)
+        side_lay.setContentsMargins(16, 14, 16, 14)
+        side_lay.setSpacing(8)
 
         # Profiles section in left menu (dropdown menu with color dots)
         prof_hdr = QLabel("PROFILES")
@@ -402,7 +419,7 @@ class MainWindow(QMainWindow):
         ]:
             b = QPushButton(txt)
             b.setToolTip(tip)
-            b.setStyleSheet("padding: 4px 6px; font-size: 11px;")
+            b.setStyleSheet("padding: 4px 10px; font-size: 11px; border-radius: 13px;")
             if obj:
                 b.setObjectName(obj)
             b.clicked.connect(slot)
@@ -429,14 +446,14 @@ class MainWindow(QMainWindow):
 
         # --- Right Workspace ---
         right_col = QVBoxLayout()
-        right_col.setSpacing(12)
+        right_col.setSpacing(16)
 
         # Live Keyboard Preview Card
         kb_card = QFrame()
         kb_card.setObjectName("GlassCard")
         kb_lay = QVBoxLayout(kb_card)
-        kb_lay.setContentsMargins(14, 10, 14, 12)
-        kb_lay.setSpacing(8)
+        kb_lay.setContentsMargins(18, 14, 18, 14)
+        kb_lay.setSpacing(10)
 
         kb_top = QHBoxLayout()
         self.kb_hint_lbl = QLabel("LIVE KEYBOARD PREVIEW")
@@ -459,7 +476,7 @@ class MainWindow(QMainWindow):
         self.controls_card = QFrame()
         self.controls_card.setObjectName("GlassCard")
         ctrl_card_lay = QHBoxLayout(self.controls_card)
-        ctrl_card_lay.setContentsMargins(16, 14, 16, 14)
+        ctrl_card_lay.setContentsMargins(18, 14, 18, 14)
         ctrl_card_lay.setSpacing(16)
 
         # Left side of unified box: Brightness, Speed, Colors (equal 50% width)
@@ -476,17 +493,17 @@ class MainWindow(QMainWindow):
 
         # Brightness (Fixed 4-step: Off, Low, Mid, Full)
         b_row = QHBoxLayout()
+        b_row.setContentsMargins(0, 0, 0, 0)
+        b_row.setSpacing(10)
         b_lbl = QLabel("Brightness")
-        b_lbl.setFixedWidth(84)
-        self.brightness_slider = QSlider(Qt.Horizontal)
+        b_lbl.setFixedWidth(92)
+        self.brightness_slider = OpticalSlider(Qt.Horizontal)
         self.brightness_slider.setRange(0, 3)
-        self.brightness_slider.setTickPosition(QSlider.TicksBelow)
-        self.brightness_slider.setTickInterval(1)
         self.brightness_slider.valueChanged.connect(self._on_brightness_changed)
         self.brightness_val_lbl = QLabel("Full")
         self.brightness_val_lbl.setObjectName("ValueBadge")
         self.brightness_val_lbl.setAlignment(Qt.AlignCenter)
-        self.brightness_val_lbl.setFixedWidth(52)
+        self.brightness_val_lbl.setFixedWidth(56)
         b_row.addWidget(b_lbl)
         b_row.addWidget(self.brightness_slider, 1)
         b_row.addWidget(self.brightness_val_lbl)
@@ -497,15 +514,16 @@ class MainWindow(QMainWindow):
         self.speed_container.setStyleSheet("background: transparent;")
         s_row = QHBoxLayout(self.speed_container)
         s_row.setContentsMargins(0, 0, 0, 0)
+        s_row.setSpacing(10)
         s_lbl = QLabel("Effect Speed")
-        s_lbl.setFixedWidth(84)
-        self.speed_slider = QSlider(Qt.Horizontal)
+        s_lbl.setFixedWidth(92)
+        self.speed_slider = OpticalSlider(Qt.Horizontal)
         self.speed_slider.setRange(1, 100)
         self.speed_slider.valueChanged.connect(self._on_speed_changed)
         self.speed_val_lbl = QLabel("60%")
         self.speed_val_lbl.setObjectName("ValueBadge")
         self.speed_val_lbl.setAlignment(Qt.AlignCenter)
-        self.speed_val_lbl.setFixedWidth(52)
+        self.speed_val_lbl.setFixedWidth(56)
         s_row.addWidget(s_lbl)
         s_row.addWidget(self.speed_slider, 1)
         s_row.addWidget(self.speed_val_lbl)
@@ -603,7 +621,7 @@ class MainWindow(QMainWindow):
 
         sens_row = QHBoxLayout()
         sens_row.addWidget(QLabel("Audio Gain:"))
-        self.sens_slider = QSlider(Qt.Horizontal)
+        self.sens_slider = OpticalSlider(Qt.Horizontal)
         self.sens_slider.setRange(30, 300)
         self.sens_slider.valueChanged.connect(self._on_sens_changed)
         sens_row.addWidget(self.sens_slider, 1)
@@ -617,8 +635,8 @@ class MainWindow(QMainWindow):
             bar.setTextVisible(False)
             bar.setFixedHeight(9)
             bar.setStyleSheet(
-                "QProgressBar { background:rgba(10,14,22,190); border-radius:4px; } "
-                "QProgressBar::chunk { background: qlineargradient(x1:0,y1:0,x2:1,y2:0, stop:0 #00D2FF, stop:1 #7C5CFF); border-radius:4px; }"
+                "QProgressBar { background:rgba(16,19,29,215); border:1px solid rgba(255,255,255,28); border-radius:4px; } "
+                "QProgressBar::chunk { background: qlineargradient(x1:0,y1:0,x2:1,y2:0, stop:0 #2563EB, stop:1 #60A5FA); border-radius:4px; }"
             )
             self._audio_bars.append(bar)
             bars_row.addWidget(bar)
@@ -657,7 +675,10 @@ class MainWindow(QMainWindow):
         for _ in range(4):
             sw = QLabel()
             sw.setFixedSize(28, 18)
-            sw.setStyleSheet("background:#1C2230; border-radius:5px; border:1px solid rgba(255,255,255,40);")
+            sw.setStyleSheet(
+                "background:rgba(16,19,29,191); border-radius:5px; "
+                "border:1px solid rgba(255,255,255,34); border-top:1px solid rgba(255,255,255,85);"
+            )
             self._palette_swatches.append(sw)
             pal_row.addWidget(sw)
         pal_row.addStretch()
@@ -670,7 +691,7 @@ class MainWindow(QMainWindow):
         a_lay = QHBoxLayout(self.ambilight_panel)
         a_lay.setContentsMargins(0, 0, 0, 0)
         a_lay.addWidget(QLabel("Ambilight Smoothing:"))
-        self.ambilight_slider = QSlider(Qt.Horizontal)
+        self.ambilight_slider = OpticalSlider(Qt.Horizontal)
         self.ambilight_slider.setRange(5, 95)
         self.ambilight_slider.valueChanged.connect(self._on_ambilight_changed)
         a_lay.addWidget(self.ambilight_slider, 1)
@@ -682,7 +703,7 @@ class MainWindow(QMainWindow):
         r_lay = QHBoxLayout(self.reactive_panel)
         r_lay.setContentsMargins(0, 0, 0, 0)
         r_lay.addWidget(QLabel("Key Fade Decay:"))
-        self.reactive_slider = QSlider(Qt.Horizontal)
+        self.reactive_slider = OpticalSlider(Qt.Horizontal)
         self.reactive_slider.setRange(100, 1000)
         self.reactive_slider.valueChanged.connect(self._on_reactive_changed)
         self.reactive_val_lbl = QLabel("350ms")
@@ -802,7 +823,8 @@ class MainWindow(QMainWindow):
         fg = "#080A10" if luma > 150 else "#FFFFFF"
         btn.setText(f"{label}: {hx}")
         btn.setStyleSheet(
-            f"background-color: {hx}; color: {fg}; border: 1px solid rgba(255,255,255,70); font-weight: 700;"
+            f"background-color: {hx}; color: {fg}; border: 1px solid rgba(255,255,255,70); "
+            "border-top: 1.5px solid rgba(255,255,255,145); border-radius: 17px; font-weight: 700;"
         )
 
     def _update_preview_hint(self) -> None:
@@ -1013,7 +1035,7 @@ class MainWindow(QMainWindow):
             backdrop_interval = 0.10 if self._on_battery else 0.055
             if (now - self._last_backdrop_tick) >= backdrop_interval:
                 self._last_backdrop_tick = now
-                self._backdrop.set_accent(frame.zone_color)
+                self._backdrop.set_accent(frame.zone_color, frame.brightness)
                 self._backdrop.update()
 
             self.keyboard_widget.update_colors(
@@ -1039,7 +1061,8 @@ class MainWindow(QMainWindow):
                         if idx < len(pal_key):
                             r, g, b = pal_key[idx]
                             sw.setStyleSheet(
-                                f"background: rgb({r},{g},{b}); border-radius:5px; border:1px solid rgba(255,255,255,55);"
+                                f"background: rgb({r},{g},{b}); border-radius:5px; "
+                                "border:1px solid rgba(255,255,255,45); border-top:1px solid rgba(255,255,255,115);"
                             )
 
         has_external = bool(self.controller.direct_hid.devices)

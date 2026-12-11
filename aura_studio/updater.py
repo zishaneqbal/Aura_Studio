@@ -112,7 +112,12 @@ def download_update(
 
 def launch_update_installer(installer_path: Path) -> None:
     """Launch the downloaded installer (with --silent-update for Setup) and let caller exit."""
+    import sys
+
     args = [str(installer_path)]
     if "setup" in installer_path.name.lower():
         args.append("--silent-update")
-    subprocess.Popen(args, cwd=str(installer_path.parent))
+        if getattr(sys, "frozen", False):
+            args.extend(["--target-dir", str(Path(sys.executable).resolve().parent)])
+    flags = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+    subprocess.Popen(args, cwd=str(installer_path.parent), creationflags=flags)

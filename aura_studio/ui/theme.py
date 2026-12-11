@@ -5,8 +5,9 @@ from __future__ import annotations
 import tempfile
 from pathlib import Path
 
-from PySide6.QtCore import QPointF, QRectF, Qt
-from PySide6.QtGui import QColor, QIcon, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap
+from PySide6.QtCore import QEasingCurve, QPointF, QPropertyAnimation, QRectF, Qt
+from PySide6.QtGui import QColor, QIcon, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap, QRadialGradient
+from PySide6.QtWidgets import QSlider
 
 
 def _ensure_check_icon_path() -> str:
@@ -19,7 +20,7 @@ def _ensure_check_icon_path() -> str:
             pm.fill(QColor(0, 0, 0, 0))
             p = QPainter(pm)
             p.setRenderHint(QPainter.Antialiasing)
-            pen = QPen(QColor("#071018"), 4.2, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin)
+            pen = QPen(QColor("#FFFFFF"), 4.2, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin)
             p.setPen(pen)
             path = QPainterPath()
             path.moveTo(QPointF(7.5, 16.5))
@@ -91,14 +92,14 @@ def create_aura_logo_icon(size: int = 40) -> QIcon:
 AURA_DARK_QSS = """
 QMainWindow {
     background-color: #080A12;
-    color: #F5F6FA;
-    font-family: "Segoe UI Variable", "Segoe UI", "Inter", sans-serif;
+    color: #C6CBD6;
+    font-family: "Inter", "Segoe UI Variable", "Segoe UI", sans-serif;
     font-size: 13px;
 }
 
 QWidget {
-    color: #F5F6FA;
-    font-family: "Segoe UI Variable", "Segoe UI", "Inter", sans-serif;
+    color: #C6CBD6;
+    font-family: "Inter", "Segoe UI Variable", "Segoe UI", sans-serif;
     font-size: 13px;
 }
 
@@ -106,103 +107,130 @@ QDialog {
     background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
         stop:0 #10131D,
         stop:1 #080A12);
-    color: #F5F6FA;
+    color: #C6CBD6;
 }
 
-/* Optical Liquid Glass Level 1: Cards & Embedded Panels */
+/* Level 1: Optical Glass Base Cards & Cobalt-Rim Interactive */
 QFrame#GlassCard {
     background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
-        stop:0 rgba(255, 255, 255, 18),
-        stop:0.25 rgba(255, 255, 255, 5),
-        stop:0.55 rgba(23, 26, 37, 186),
+        stop:0 rgba(255, 255, 255, 17),
+        stop:0.25 rgba(255, 255, 255, 4),
+        stop:0.55 rgba(23, 26, 37, 184),
         stop:1 rgba(12, 15, 23, 224));
-    border: 1px solid rgba(255, 255, 255, 34);
+    border: 1px solid rgba(255, 255, 255, 33);
     border-top: 1.5px solid rgba(255, 255, 255, 82);
-    border-bottom: 1px solid rgba(255, 255, 255, 16);
-    border-radius: 16px;
+    border-bottom: 1px solid rgba(255, 255, 255, 15);
+    border-radius: 20px;
 }
 
+QFrame#GlassCard:hover {
+    border: 1px solid rgba(59, 130, 246, 97);
+    border-top: 1.5px solid rgba(147, 197, 253, 166);
+}
+
+/* Level 3: Optical Sidebar */
+QFrame#SidebarCard {
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
+        stop:0 rgba(255, 255, 255, 24),
+        stop:0.22 rgba(255, 255, 255, 5),
+        stop:0.55 rgba(16, 19, 29, 240),
+        stop:1 rgba(8, 10, 18, 250));
+    border: 1px solid rgba(255, 255, 255, 46);
+    border-top: 1.5px solid rgba(255, 255, 255, 112);
+    border-bottom: 1px solid rgba(255, 255, 255, 18);
+    border-radius: 20px;
+}
+
+/* Nested Child Sub-Card (no double-blur) */
 QFrame#SubCard {
     background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
-        stop:0 rgba(255, 255, 255, 16),
-        stop:0.28 rgba(255, 255, 255, 4),
-        stop:0.58 rgba(23, 26, 37, 176),
-        stop:1 rgba(14, 17, 26, 218));
-    border: 1px solid rgba(255, 255, 255, 30);
-    border-top: 1.5px solid rgba(255, 255, 255, 72);
-    border-bottom: 1px solid rgba(255, 255, 255, 14);
-    border-radius: 14px;
+        stop:0 rgba(255, 255, 255, 17),
+        stop:0.35 rgba(255, 255, 255, 5),
+        stop:1 rgba(23, 26, 37, 140));
+    border: 1px solid rgba(255, 255, 255, 31);
+    border-top: 1.5px solid rgba(255, 255, 255, 71);
+    border-bottom: 1px solid rgba(255, 255, 255, 15);
+    border-radius: 20px;
 }
 
 QLabel#Title {
-    font-size: 20px;
-    font-weight: 800;
-    color: #FFFFFF;
-    letter-spacing: 1.8px;
+    font-family: "Space Grotesk", "Inter", "Segoe UI Variable", "Segoe UI", sans-serif;
+    font-size: 22px;
+    font-weight: 700;
+    color: #F5F6FA;
+    letter-spacing: 1.4px;
 }
 
 QLabel#Subtitle {
+    font-family: "Cascadia Mono", "Consolas", "Courier New", monospace;
     font-size: 11px;
     color: #949BAA;
+    letter-spacing: 0.5px;
 }
 
 QLabel#SectionHeader {
+    font-family: "Inter", "Segoe UI Variable", "Segoe UI", sans-serif;
     font-size: 11px;
-    font-weight: 700;
-    color: #C6CBD6;
-    letter-spacing: 1.0px;
+    font-weight: 600;
+    color: #F5F6FA;
+    letter-spacing: 1.2px;
 }
 
 QLabel#ValueBadge {
+    font-family: "Cascadia Mono", "Consolas", "Courier New", monospace;
     background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
-        stop:0 rgba(147, 197, 253, 52),
-        stop:0.45 rgba(59, 130, 246, 32),
-        stop:1 rgba(17, 24, 39, 180));
-    border: 1px solid rgba(59, 130, 246, 125);
-    border-top: 1.5px solid rgba(147, 197, 253, 175);
-    border-radius: 9px;
-    padding: 2px 8px;
-    color: #93C5FD;
+        stop:0 rgba(37, 99, 235, 85),
+        stop:0.5 rgba(37, 99, 235, 42),
+        stop:1 rgba(16, 19, 29, 195));
+    border: 1px solid rgba(59, 130, 246, 135);
+    border-top: 1.5px solid rgba(147, 197, 253, 185);
+    border-radius: 13px;
+    min-height: 20px;
+    padding: 3px 12px;
+    color: #F5F6FA;
     font-weight: 700;
-    font-size: 12px;
+    font-size: 11px;
 }
 
+/* Optical Glass Slab (.apple-glass-btn) - Full Pill Radius */
 QPushButton {
+    font-family: "Inter", "Segoe UI Variable", "Segoe UI", sans-serif;
     background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
-        stop:0 rgba(255, 255, 255, 26),
-        stop:0.30 rgba(255, 255, 255, 8),
-        stop:0.65 rgba(34, 38, 51, 185),
-        stop:1 rgba(16, 19, 29, 220));
+        stop:0 rgba(255, 255, 255, 28),
+        stop:0.45 rgba(255, 255, 255, 9),
+        stop:1 rgba(255, 255, 255, 4));
     color: #F5F6FA;
-    border: 1px solid rgba(255, 255, 255, 36);
-    border-top: 1.5px solid rgba(255, 255, 255, 80);
-    border-bottom: 1px solid rgba(255, 255, 255, 16);
-    border-radius: 11px;
-    padding: 7px 13px;
+    border: 1px solid rgba(255, 255, 255, 46);
+    border-top: 1.5px solid rgba(255, 255, 255, 107);
+    border-bottom: 1px solid rgba(255, 255, 255, 20);
+    border-radius: 17px;
+    padding: 7px 16px;
     font-weight: 600;
 }
 
 QPushButton:hover {
     background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
-        stop:0 rgba(147, 197, 253, 58),
-        stop:0.35 rgba(59, 130, 246, 32),
-        stop:1 rgba(23, 28, 46, 215));
+        stop:0 rgba(147, 197, 253, 56),
+        stop:0.45 rgba(59, 130, 246, 30),
+        stop:1 rgba(23, 28, 46, 200));
     border: 1px solid rgba(59, 130, 246, 135);
     border-top: 1.5px solid rgba(147, 197, 253, 185);
 }
 
 QPushButton:pressed {
-    background: rgba(59, 130, 246, 48);
+    background: rgba(37, 99, 235, 62);
     border-color: rgba(147, 197, 253, 190);
 }
 
+/* Circular Icon Button */
 QPushButton#IconBtn {
     background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
-        stop:0 rgba(255, 255, 255, 32),
-        stop:0.4 rgba(255, 255, 255, 10),
-        stop:1 rgba(18, 22, 33, 215));
-    border: 1px solid rgba(255, 255, 255, 42);
-    border-top: 1.5px solid rgba(255, 255, 255, 92);
+        stop:0 rgba(255, 255, 255, 28),
+        stop:0.45 rgba(255, 255, 255, 9),
+        stop:1 rgba(255, 255, 255, 4));
+    border: 1px solid rgba(255, 255, 255, 46);
+    border-top: 1.5px solid rgba(255, 255, 255, 107);
+    border-bottom: 1px solid rgba(255, 255, 255, 20);
     border-radius: 18px;
     padding: 0px;
     font-size: 16px;
@@ -215,42 +243,45 @@ QPushButton#IconBtn:hover {
     border: 1px solid rgba(147, 197, 253, 185);
 }
 
+/* Refractive Cobalt CTA (#2563EB) */
 QPushButton#AccentBtn {
     background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
-        stop:0 #67E8F9,
-        stop:0.45 #00D2FF,
-        stop:1 #0284C7);
-    color: #061018;
-    border: 1px solid rgba(186, 230, 253, 195);
-    border-top: 1.5px solid #FFFFFF;
+        stop:0 #3B82F6,
+        stop:0.45 #2563EB,
+        stop:1 #1D4ED8);
+    color: #FFFFFF;
+    border: 1px solid rgba(59, 130, 246, 185);
+    border-top: 1.5px solid rgba(147, 197, 253, 215);
     font-weight: 700;
 }
 
 QPushButton#AccentBtn:hover {
     background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
-        stop:0 #A5F3FC,
-        stop:0.5 #38BDF8,
-        stop:1 #0EA5E9);
+        stop:0 #60A5FA,
+        stop:0.5 #3B82F6,
+        stop:1 #1D4ED8);
 }
 
+/* Interactive Rose Danger Action */
 QPushButton#DangerBtn {
     background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
-        stop:0 rgba(255, 90, 90, 48),
-        stop:1 rgba(120, 28, 38, 140));
-    color: #FF9B9B;
-    border: 1px solid rgba(255, 100, 100, 95);
-    border-top: 1.5px solid rgba(255, 175, 175, 120);
+        stop:0 rgba(244, 63, 94, 64),
+        stop:1 rgba(136, 19, 55, 145));
+    color: #FDA4AF;
+    border: 1px solid rgba(244, 63, 94, 125);
+    border-top: 1.5px solid rgba(253, 164, 175, 145);
 }
 
 QPushButton#DangerBtn:hover {
-    background: rgba(255, 85, 85, 85);
-    border-color: #FF6B6B;
+    background: rgba(244, 63, 94, 95);
+    border-color: #F43F5E;
+    color: #FFFFFF;
 }
 
 QPushButton#ModeBtn {
     text-align: left;
-    padding: 8px 12px;
-    border-radius: 10px;
+    padding: 8px 14px;
+    border-radius: 17px;
     background: transparent;
     border: 1px solid transparent;
     color: #949BAA;
@@ -266,25 +297,41 @@ QPushButton#ModeBtn:hover {
     color: #F5F6FA;
 }
 
+/* Optical Active Pill (.optical-active-pill) */
 QPushButton#ModeBtn:checked {
-    background: qlineargradient(x1:0, y1:0, x2:1, y2:0,
-        stop:0 rgba(59, 130, 246, 72),
-        stop:0.55 rgba(0, 210, 255, 44),
-        stop:1 rgba(124, 92, 255, 38));
-    border: 1px solid rgba(59, 130, 246, 165);
-    border-top: 1.5px solid rgba(147, 197, 253, 210);
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
+        stop:0 rgba(37, 99, 235, 71),
+        stop:0.50 rgba(37, 99, 235, 31),
+        stop:1 rgba(255, 255, 255, 10));
+    border: 1px solid rgba(59, 130, 246, 115);
+    border-top: 1.5px solid rgba(147, 197, 253, 166);
+    border-bottom: 1px solid rgba(37, 99, 235, 64);
     color: #FFFFFF;
 }
 
-QComboBox, QSpinBox, QLineEdit {
+/* Level 2 Optical Glass Dropdown Trigger & Recessed Inputs */
+QComboBox {
     background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
         stop:0 rgba(255, 255, 255, 22),
-        stop:0.35 rgba(255, 255, 255, 6),
-        stop:1 rgba(14, 17, 26, 220));
-    border: 1px solid rgba(255, 255, 255, 34);
-    border-top: 1.5px solid rgba(255, 255, 255, 70);
-    border-radius: 10px;
-    padding: 6px 10px;
+        stop:0.30 rgba(255, 255, 255, 6),
+        stop:0.62 rgba(16, 19, 29, 224),
+        stop:1 rgba(10, 12, 20, 242));
+    border: 1px solid rgba(255, 255, 255, 38);
+    border-top: 1.5px solid rgba(255, 255, 255, 96);
+    border-bottom: 1px solid rgba(255, 255, 255, 18);
+    border-radius: 17px;
+    padding: 6px 14px;
+    color: #F5F6FA;
+    font-weight: 600;
+}
+
+QSpinBox, QLineEdit {
+    background: rgba(16, 19, 29, 191);
+    border: 1px solid rgba(255, 255, 255, 31);
+    border-top: 1px solid rgba(255, 255, 255, 20);
+    border-bottom: 1.5px solid rgba(255, 255, 255, 51);
+    border-radius: 12px;
+    padding: 6px 12px;
     color: #F5F6FA;
 }
 
@@ -295,43 +342,44 @@ QComboBox:hover, QSpinBox:hover, QLineEdit:hover {
 
 QComboBox::drop-down {
     border: none;
-    width: 24px;
+    width: 26px;
 }
 
 QComboBoxPrivateContainer {
-    background-color: #111624;
+    background-color: #10131D;
     border: none;
 }
 
 QComboBox QAbstractItemView {
-    background-color: #111624;
+    background-color: #10131D;
     background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
-        stop:0 #20273B,
-        stop:0.25 #151A2A,
-        stop:1 #0C101B);
+        stop:0 #1D2233,
+        stop:0.25 #131724,
+        stop:1 #080A12);
     color: #F5F6FA;
-    border: 1px solid rgba(147, 197, 253, 95);
-    border-top: 1.5px solid rgba(255, 255, 255, 115);
-    border-radius: 10px;
-    padding: 4px;
+    border: 1px solid rgba(255, 255, 255, 46);
+    border-top: 1.5px solid rgba(255, 255, 255, 102);
+    border-radius: 14px;
+    padding: 5px;
     outline: 0px;
-    selection-background-color: rgba(59, 130, 246, 110);
+    selection-background-color: rgba(37, 99, 235, 110);
     selection-color: #FFFFFF;
 }
 
 QComboBox QAbstractItemView::item {
     background-color: transparent;
-    padding: 2px 10px;
+    padding: 3px 12px;
     border: 1px solid transparent;
-    border-radius: 6px;
-    min-height: 16px;
+    border-radius: 10px;
+    min-height: 18px;
 }
 
 QComboBox QAbstractItemView::item:selected {
-    background: qlineargradient(x1:0, y1:0, x2:1, y2:0,
-        stop:0 rgba(59, 130, 246, 120),
-        stop:1 rgba(0, 210, 255, 85));
-    border: 1px solid rgba(147, 197, 253, 165);
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
+        stop:0 rgba(37, 99, 235, 115),
+        stop:1 rgba(29, 78, 216, 85));
+    border: 1px solid rgba(59, 130, 246, 145);
+    border-top: 1px solid rgba(147, 197, 253, 185);
     color: #FFFFFF;
 }
 
@@ -390,78 +438,70 @@ QTabBar::tab:selected {
     color: #FFFFFF;
 }
 
-QSlider::groove:horizontal {
-    height: 9px;
-    background: rgba(255, 255, 255, 18);
-    border: 1px solid rgba(255, 255, 255, 24);
-    border-radius: 4px;
-}
-
-QSlider::sub-page:horizontal {
-    background: qlineargradient(x1:0, y1:0, x2:1, y2:0,
-        stop:0 #00D2FF, stop:0.55 #38BDF8, stop:1 #8B5CF6);
-    border-radius: 4px;
-}
-
-QSlider::handle:horizontal {
-    background: qradialgradient(cx:0.5, cy:0.45, radius:0.55, fx:0.5, fy:0.35,
-        stop:0 #FFFFFF, stop:0.52 #E6FAFF, stop:0.68 #00D2FF, stop:1 #0095CC);
-    border: 2px solid rgba(255, 255, 255, 190);
-    width: 18px;
-    height: 18px;
-    margin: -6px 0;
-    border-radius: 10px;
-}
-
-QSlider::handle:horizontal:hover {
-    background: qradialgradient(cx:0.5, cy:0.45, radius:0.55, fx:0.5, fy:0.35,
-        stop:0 #FFFFFF, stop:0.45 #FFFFFF, stop:0.60 #38E4FF, stop:1 #7C5CFF);
-    border: 2px solid #FFFFFF;
-}
-
-QSlider::handle:horizontal:pressed {
-    background: #00D2FF;
-    border: 2px solid #FFFFFF;
-}
-
 QCheckBox {
-    spacing: 8px;
-    color: #DCE4F2;
+    spacing: 10px;
+    color: #F5F6FA;
+    padding: 3px 0px;
+    font-size: 13px;
 }
 
+/* Recessed Glass Checkbox (#2563EB active) */
 QCheckBox::indicator {
-    width: 18px;
-    height: 18px;
+    width: 19px;
+    height: 19px;
     border-radius: 6px;
-    border: 1px solid rgba(255, 255, 255, 55);
-    background: rgba(255, 255, 255, 14);
+    border: 1px solid rgba(255, 255, 255, 36);
+    border-top: 1px solid rgba(255, 255, 255, 20);
+    border-bottom: 1.5px solid rgba(255, 255, 255, 58);
+    background: rgba(16, 19, 29, 205);
 }
 
 QCheckBox::indicator:hover {
-    border-color: #00D2FF;
+    border-color: rgba(59, 130, 246, 145);
 }
 
 QCheckBox::indicator:checked {
-    background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #38E4FF, stop:1 #00B8E6);
-    border-color: #5EE7FF;
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
+        stop:0 #3B82F6,
+        stop:1 #2563EB);
+    border: 1px solid rgba(59, 130, 246, 165);
+    border-top: 1.5px solid rgba(147, 197, 253, 210);
     image: url(__AURA_CHECK_ICON__);
 }
 
 QListWidget {
-    background: rgba(12, 16, 28, 190);
-    border: 1px solid rgba(255, 255, 255, 24);
+    background: rgba(16, 19, 29, 191);
+    border: 1px solid rgba(255, 255, 255, 31);
+    border-top: 1px solid rgba(255, 255, 255, 20);
+    border-bottom: 1.5px solid rgba(255, 255, 255, 51);
     border-radius: 10px;
     padding: 4px;
-    color: #ECF1FA;
+    color: #F5F6FA;
 }
 
 QListWidget::item {
     padding: 6px 8px;
     border-radius: 7px;
+    border: 1px solid transparent;
 }
 
 QListWidget::item:hover {
-    background: rgba(0, 210, 255, 32);
+    background: rgba(59, 130, 246, 36);
+    border: 1px solid rgba(147, 197, 253, 85);
+}
+
+QProgressBar {
+    background: rgba(16, 19, 29, 191);
+    border: 1px solid rgba(255, 255, 255, 24);
+    border-bottom: 1px solid rgba(255, 255, 255, 45);
+    border-radius: 5px;
+    text-align: center;
+}
+
+QProgressBar::chunk {
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:0,
+        stop:0 #2563EB, stop:0.6 #3B82F6, stop:1 #60A5FA);
+    border-radius: 4px;
 }
 
 QScrollBar:vertical {
@@ -485,9 +525,109 @@ QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {
 }
 """
 
-DARK_TUF_QSS = AURA_DARK_QSS
-
 
 def get_aura_qss() -> str:
     """Return AURA_DARK_QSS with a freshly generated checkmark icon path."""
     return AURA_DARK_QSS.replace("__AURA_CHECK_ICON__", _ensure_check_icon_path())
+
+
+def apply_expo_reveal(widget, duration_ms: int = 900) -> None:
+    """Animate window entrance with signature OutExpo curve [0.16, 1, 0.3, 1]."""
+    try:
+        anim = QPropertyAnimation(widget, b"windowOpacity", widget)
+        anim.setDuration(max(120, int(duration_ms)))
+        anim.setStartValue(0.0)
+        anim.setEndValue(1.0)
+        anim.setEasingCurve(QEasingCurve.OutExpo)
+        widget._expo_reveal_anim = anim
+        anim.start()
+    except Exception:
+        pass
+
+
+class OpticalSlider(QSlider):
+    """OpticalSlider: recessed optical track, cobalt glow fill, and glass thumb."""
+
+    def __init__(self, orientation=Qt.Horizontal, parent=None) -> None:
+        super().__init__(orientation, parent)
+        self._hovered = False
+        self.setMinimumHeight(24)
+        self.setCursor(Qt.PointingHandCursor)
+
+    def enterEvent(self, event) -> None:
+        self._hovered = True
+        self.update()
+        super().enterEvent(event)
+
+    def leaveEvent(self, event) -> None:
+        self._hovered = False
+        self.update()
+        super().leaveEvent(event)
+
+    def paintEvent(self, event) -> None:
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+
+        w = float(self.width())
+        h = float(self.height())
+        pad_x = 12.0
+        track_h = 8.0
+        track_y = (h - track_h) * 0.5
+        track_w = max(12.0, w - pad_x * 2)
+        track_rect = QRectF(pad_x, track_y, track_w, track_h)
+
+        # 1. Recessed Optical Track (.optical-glass-input cavity)
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(16, 19, 29, 225))
+        p.drawRoundedRect(track_rect, 4.0, 4.0)
+        # Top inner shadow & bottom catchlight rim
+        p.setPen(QPen(QColor(0, 0, 0, 150), 1.0))
+        p.drawLine(QPointF(pad_x + 3, track_y + 0.5), QPointF(pad_x + track_w - 3, track_y + 0.5))
+        p.setPen(QPen(QColor(255, 255, 255, 52), 1.0))
+        p.drawLine(QPointF(pad_x + 3, track_y + track_h - 0.5), QPointF(pad_x + track_w - 3, track_y + track_h - 0.5))
+
+        span = max(1, self.maximum() - self.minimum())
+        frac = max(0.0, min(1.0, (self.value() - self.minimum()) / span))
+        fill_w = track_w * frac
+
+        # 2. Cobalt Glow Active Fill (#2563EB -> #60A5FA)
+        if fill_w > 2.0:
+            fill_rect = QRectF(pad_x, track_y, fill_w, track_h)
+            grad = QLinearGradient(fill_rect.left(), 0, fill_rect.right(), 0)
+            grad.setColorAt(0.0, QColor("#2563EB"))
+            grad.setColorAt(0.65, QColor("#3B82F6"))
+            grad.setColorAt(1.0, QColor("#60A5FA"))
+            p.setPen(Qt.NoPen)
+            p.setBrush(grad)
+            p.drawRoundedRect(fill_rect, 4.0, 4.0)
+
+        # Interior discrete step dots (endpoints align cleanly with rounded track edges)
+        if span <= 5:
+            for step in range(1, span):
+                sx = pad_x + (track_w * step / span)
+                p.setBrush(QColor(255, 255, 255, 165 if step <= self.value() else 70))
+                p.setPen(Qt.NoPen)
+                p.drawEllipse(QPointF(sx, h * 0.5), 1.7, 1.7)
+
+        # 3. Optical Glass Thumb
+        cx = pad_x + fill_w
+        cy = h * 0.5
+        r = 8.5 if (self._hovered or self.isSliderDown()) else 7.5
+
+        # Subtle cobalt outer aura on hover/drag
+        if self._hovered or self.isSliderDown():
+            aura = QRadialGradient(QPointF(cx, cy), r + 4.5)
+            aura.setColorAt(0.0, QColor(59, 130, 246, 110))
+            aura.setColorAt(1.0, QColor(59, 130, 246, 0))
+            p.setBrush(aura)
+            p.setPen(Qt.NoPen)
+            p.drawEllipse(QPointF(cx, cy), r + 4.5, r + 4.5)
+
+        thumb_grad = QRadialGradient(QPointF(cx, cy - r * 0.25), r * 1.15)
+        thumb_grad.setColorAt(0.0, QColor("#FFFFFF"))
+        thumb_grad.setColorAt(0.62, QColor("#E2E8F0"))
+        thumb_grad.setColorAt(1.0, QColor("#93C5FD"))
+        p.setBrush(thumb_grad)
+        p.setPen(QPen(QColor("#93C5FD" if self._hovered else "#FFFFFF"), 1.4))
+        p.drawEllipse(QPointF(cx, cy), r, r)
+        p.end()

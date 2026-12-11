@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Dict, List, Tuple
 
 from PySide6.QtCore import QRectF, Qt, Signal
-from PySide6.QtGui import QColor, QFont, QPainter, QPen
+from PySide6.QtGui import QColor, QFont, QLinearGradient, QPainter, QPen
 from PySide6.QtWidgets import QWidget
 
 from aura_studio.effects.layouts import KEYBOARD_LAYOUTS, is_gap_token, key_unit_width
@@ -143,12 +143,18 @@ class KeyboardWidget(QWidget):
         if (w, h) != self._cached_size:
             self._rebuild_geometry(w, h)
 
-        # Optical Liquid Glass chassis background with top specular rim
-        painter.setBrush(QColor(12, 15, 24, 192))
+        # Optical Liquid Glass chassis background with top specular glare & prismatic edge
+        painter.setBrush(QColor(12, 15, 23, 210))
         painter.setPen(QPen(QColor(255, 255, 255, 36), 1.4))
         painter.drawRoundedRect(QRectF(1, 1, w - 2, h - 2), 14, 14)
-        painter.setPen(QPen(QColor(255, 255, 255, 72), 1.2))
-        painter.drawLine(QRectF(14, 1.5, max(0, w - 28), 0).topLeft(), QRectF(14, 1.5, max(0, w - 28), 0).topRight())
+        rim_grad = QLinearGradient(14, 0, max(15, w - 14), 0)
+        rim_grad.setColorAt(0.0, QColor(255, 255, 255, 0))
+        rim_grad.setColorAt(0.25, QColor(147, 197, 253, 85))
+        rim_grad.setColorAt(0.50, QColor(255, 255, 255, 130))
+        rim_grad.setColorAt(0.75, QColor(147, 197, 253, 85))
+        rim_grad.setColorAt(1.0, QColor(255, 255, 255, 0))
+        painter.setPen(QPen(rim_grad, 1.4))
+        painter.drawLine(14, 2, max(14, w - 14), 2)
 
         painter.setFont(self._key_font)
         scale = self._brightness
