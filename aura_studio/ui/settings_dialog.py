@@ -437,6 +437,7 @@ class SettingsDialog(QDialog):
             return
         url = self._pending_update.download_url
         asset_name = self._pending_update.asset_name or "AuraStudio_Setup.exe"
+        self.update_action_btn.setText("Downloading...")
         self.update_action_btn.setEnabled(False)
         self.check_update_btn.setEnabled(False)
         self.update_status_lbl.setText("Downloading update... 0%")

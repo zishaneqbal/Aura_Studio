@@ -262,6 +262,18 @@ QPushButton#AccentBtn:hover {
         stop:1 #1D4ED8);
 }
 
+QPushButton:disabled {
+    color: rgba(198, 203, 214, 125);
+    background: rgba(16, 19, 29, 175);
+    border: 1px solid rgba(255, 255, 255, 28);
+}
+
+QPushButton#AccentBtn:disabled {
+    color: rgba(245, 246, 250, 165);
+    background: rgba(37, 99, 235, 85);
+    border: 1px solid rgba(59, 130, 246, 115);
+}
+
 /* Interactive Rose Danger Action */
 QPushButton#DangerBtn {
     background: qlineargradient(x1:0, y1:0, x2:0, y2:1,

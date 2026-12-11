@@ -1,3 +1,3 @@
 """Aura Studio - Universal RGB & Lighting Studio."""
 
-__version__ = "2.3.1"
+__version__ = "2.3.2"

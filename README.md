@@ -5,7 +5,7 @@
 **Modern Liquid Glass RGB & Ambilight Studio for Windows 10 / 11**  
 *Control your laptop keyboard and external RGB keyboards in one lightweight app - no heavy OEM bloatware or third-party servers required.*
 
-[![Version](https://img.shields.io/badge/Version-v2.3.1-00D2FF?style=for-the-badge)](https://github.com/zishaneqbal/Aura_Studio/releases/latest)
+[![Version](https://img.shields.io/badge/Version-v2.3.2-00D2FF?style=for-the-badge)](https://github.com/zishaneqbal/Aura_Studio/releases/latest)
 [![Platform](https://img.shields.io/badge/Platform-Windows%2010%20%2F%2011-00D2FF?style=for-the-badge&logo=windows11&logoColor=white)](https://github.com/zishaneqbal/Aura_Studio)
 [![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?style=for-the-badge&logo=python&logoColor=white)](https://python.org)
 [![UI](https://img.shields.io/badge/UI-PySide6%20Liquid%20Glass-7C5CFF?style=for-the-badge)](https://doc.qt.io/qtforpython-6/)

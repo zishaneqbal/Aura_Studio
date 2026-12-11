@@ -54,6 +54,10 @@ MODE_STYLE_OPTIONS: Dict[str, Tuple[str, ...]] = {
 }
 
 RELEASE_NOTES: Dict[str, List[str]] = {
+    "2.3.2": [
+        "Fixed disabled button text visibility (including the Downloading update button in Settings) with explicit Optical Glass disabled styles.",
+        "Improved in-app GitHub update download feedback before switching to the Install button.",
+    ],
     "2.3.1": [
         "Upgraded the entire UI to the Dark Optical Liquid Glass design system across all cards, sidebars, dropdowns, checkboxes, and full-pill buttons/badges.",
         "Added custom-painted OpticalSlider controls with aligned Brightness and Effect Speed tracks, recessed wells, and frosted glass thumbs.",
