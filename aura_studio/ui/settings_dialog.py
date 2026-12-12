@@ -69,8 +69,8 @@ class SettingsDialog(QDialog):
 
         self.setWindowTitle("Aura Studio - Devices & Settings")
         self.setWindowIcon(create_aura_logo_icon(32))
-        self.resize(900, 520)
-        self.setMinimumSize(680, 420)
+        self.resize(980, 540)
+        self.setMinimumSize(720, 440)
         self.setStyleSheet(get_aura_qss())
 
         self._build_ui()
@@ -78,6 +78,7 @@ class SettingsDialog(QDialog):
         for cb in (self.target_combo, self.fps_combo, self.layout_combo):
             try:
                 cb.setFocusPolicy(Qt.ClickFocus)
+                cb.setSizeAdjustPolicy(QComboBox.AdjustToContents)
                 cb.view().setSpacing(2)
             except Exception:
                 pass
@@ -247,8 +248,7 @@ class SettingsDialog(QDialog):
         l_idx = max(0, self.layout_combo.findData(self.cfg.preview_layout))
         self.layout_combo.setCurrentIndex(l_idx)
         self.layout_combo.currentIndexChanged.connect(self._on_layout_combo_changed)
-        layout_row.addWidget(self.layout_combo)
-        layout_row.addStretch()
+        layout_row.addWidget(self.layout_combo, 1)
         c_lay.addLayout(layout_row)
 
         upd_row = QHBoxLayout()
@@ -397,6 +397,7 @@ class SettingsDialog(QDialog):
 
     def _on_check_updates_clicked(self) -> None:
         self.check_update_btn.setEnabled(False)
+        self.check_update_btn.setVisible(True)
         self.update_action_btn.setVisible(False)
         self._downloaded_update_path = None
         self.update_status_lbl.setText("Checking GitHub for updates...")
@@ -409,14 +410,20 @@ class SettingsDialog(QDialog):
         self.check_update_btn.setEnabled(True)
         self._pending_update = res
         if res.error:
+            self.check_update_btn.setVisible(True)
+            self.update_action_btn.setVisible(False)
             self.update_status_lbl.setText(res.error)
             return
         if res.available:
+            self.check_update_btn.setVisible(False)
             self.update_status_lbl.setText(f"Update available: v{res.latest_version}")
-            self.update_action_btn.setText(f"Download v{res.latest_version}")
+            self.update_action_btn.setText("Download Update")
+            self.update_action_btn.setToolTip(f"Download Aura Studio v{res.latest_version}")
             self.update_action_btn.setEnabled(True)
             self.update_action_btn.setVisible(True)
         else:
+            self.check_update_btn.setVisible(True)
+            self.update_action_btn.setVisible(False)
             self.update_status_lbl.setText(f"Up to date (v{res.latest_version})")
 
     def _on_update_action_clicked(self) -> None:
@@ -455,14 +462,16 @@ class SettingsDialog(QDialog):
         self.update_status_lbl.setText(f"Downloading update... {pct}%")
 
     def _on_download_finished(self, path_str: str, err: str) -> None:
-        self.check_update_btn.setEnabled(True)
         if err or not path_str:
+            self.update_action_btn.setText("Download Update")
             self.update_action_btn.setEnabled(True)
             self.update_status_lbl.setText(f"Download failed: {err}")
             return
         self._downloaded_update_path = Path(path_str)
         ver = self._pending_update.latest_version if self._pending_update else "new"
-        self.update_action_btn.setText(f"Install v{ver}")
+        self.check_update_btn.setVisible(False)
+        self.update_action_btn.setText("Install Update")
+        self.update_action_btn.setToolTip(f"Install Aura Studio v{ver} and restart")
         self.update_action_btn.setEnabled(True)
         self.update_action_btn.setVisible(True)
         self.update_status_lbl.setText(f"Ready to install v{ver}")

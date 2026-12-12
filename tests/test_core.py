@@ -236,10 +236,12 @@ class TestCore(unittest.TestCase):
                 asset_name="AuraStudio_Setup.exe",
             )
         )
+        self.assertTrue(dlg.check_update_btn.isHidden())
         self.assertFalse(dlg.update_action_btn.isHidden())
-        self.assertEqual(dlg.update_action_btn.text(), "Download v9.9.9")
+        self.assertEqual(dlg.update_action_btn.text(), "Download Update")
         dlg._on_download_finished(os.path.abspath(__file__), "")
-        self.assertEqual(dlg.update_action_btn.text(), "Install v9.9.9")
+        self.assertTrue(dlg.check_update_btn.isHidden())
+        self.assertEqual(dlg.update_action_btn.text(), "Install Update")
         dlg.close()
 
         exited = []

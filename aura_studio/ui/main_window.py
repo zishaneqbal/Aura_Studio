@@ -354,13 +354,9 @@ class MainWindow(QMainWindow):
         self.status_lbl = QLabel()
         self.status_lbl.setStyleSheet(
             "font-family: 'Cascadia Mono', 'Consolas', monospace; "
-            "background: qlineargradient(x1:0,y1:0,x2:0,y2:1, "
-            "stop:0 rgba(255,255,255,22), stop:0.28 rgba(255,255,255,5), "
-            "stop:0.6 rgba(16,19,29,224), stop:1 rgba(10,12,20,242)); "
-            "border:1px solid rgba(255,255,255,38); "
-            "border-top:1.5px solid rgba(255,255,255,96); "
-            "border-bottom:1px solid rgba(255,255,255,18); "
-            "border-radius:16px; padding:6px 14px; color:#949BAA; font-weight:600; font-size:11px;"
+            "background: transparent; "
+            "border: 1px solid rgba(255, 255, 255, 22); "
+            "border-radius: 16px; padding: 6px 14px; color: #C6CBD6; font-weight: 600; font-size: 11px;"
         )
         header.addWidget(self.status_lbl)
 

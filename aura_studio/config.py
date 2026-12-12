@@ -54,6 +54,11 @@ MODE_STYLE_OPTIONS: Dict[str, Tuple[str, ...]] = {
 }
 
 RELEASE_NOTES: Dict[str, List[str]] = {
+    "2.3.3": [
+        "Updated selection bars to recessed dark optical wells with visible chevrons, removing extra right-side padding and text truncation in Settings.",
+        "Styled slider status badges as Graphite Pills (#171A25) and the top-right hardware status badge as a Ghost Pill.",
+        "Streamlined the Settings update button into a single seamless Check for Updates -> Download Update -> Install Update flow.",
+    ],
     "2.3.2": [
         "Fixed disabled button text visibility (including the Downloading update button in Settings) with explicit Optical Glass disabled styles.",
         "Improved in-app GitHub update download feedback before switching to the Install button.",

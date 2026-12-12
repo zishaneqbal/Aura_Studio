@@ -34,6 +34,30 @@ def _ensure_check_icon_path() -> str:
     return out.as_posix()
 
 
+def _ensure_chevron_icon_path() -> str:
+    """Create a crisp 16x16 chevron-down PNG in temp dir for QComboBox::down-arrow."""
+    out = Path(tempfile.gettempdir()) / "aura_studio_chevron.png"
+    try:
+        from PySide6.QtWidgets import QApplication
+        if QApplication.instance() is not None:
+            pm = QPixmap(16, 16)
+            pm.fill(QColor(0, 0, 0, 0))
+            p = QPainter(pm)
+            p.setRenderHint(QPainter.Antialiasing)
+            pen = QPen(QColor("#C6CBD6"), 1.8, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin)
+            p.setPen(pen)
+            path = QPainterPath()
+            path.moveTo(QPointF(4.0, 6.0))
+            path.lineTo(QPointF(8.0, 10.5))
+            path.lineTo(QPointF(12.0, 6.0))
+            p.drawPath(path)
+            p.end()
+            pm.save(str(out), "PNG")
+    except Exception:
+        pass
+    return out.as_posix()
+
+
 def create_aura_logo_pixmap(size: int = 40) -> QPixmap:
     """Draw a sleek, relatable Aura Studio RGB keyboard/prism logo."""
     pm = QPixmap(size, size)
@@ -176,19 +200,16 @@ QLabel#SectionHeader {
     letter-spacing: 1.2px;
 }
 
+/* Graphite Pill Badge (bg-[#171A25] border-[#414655] text-[#C6CBD6] font-mono) */
 QLabel#ValueBadge {
     font-family: "Cascadia Mono", "Consolas", "Courier New", monospace;
-    background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
-        stop:0 rgba(37, 99, 235, 85),
-        stop:0.5 rgba(37, 99, 235, 42),
-        stop:1 rgba(16, 19, 29, 195));
-    border: 1px solid rgba(59, 130, 246, 135);
-    border-top: 1.5px solid rgba(147, 197, 253, 185);
+    background-color: #171A25;
+    border: 1px solid #414655;
     border-radius: 13px;
     min-height: 20px;
     padding: 3px 12px;
-    color: #F5F6FA;
-    font-weight: 700;
+    color: #C6CBD6;
+    font-weight: 600;
     font-size: 11px;
 }
 
@@ -321,20 +342,16 @@ QPushButton#ModeBtn:checked {
     color: #FFFFFF;
 }
 
-/* Level 2 Optical Glass Dropdown Trigger & Recessed Inputs */
+/* Recessed OpticalSelect Trigger (.optical-glass-input well) */
 QComboBox {
-    background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
-        stop:0 rgba(255, 255, 255, 22),
-        stop:0.30 rgba(255, 255, 255, 6),
-        stop:0.62 rgba(16, 19, 29, 224),
-        stop:1 rgba(10, 12, 20, 242));
-    border: 1px solid rgba(255, 255, 255, 38);
-    border-top: 1.5px solid rgba(255, 255, 255, 96);
-    border-bottom: 1px solid rgba(255, 255, 255, 18);
-    border-radius: 17px;
-    padding: 6px 14px;
+    background: rgba(16, 19, 29, 215);
+    border: 1px solid rgba(255, 255, 255, 31);
+    border-top: 1px solid rgba(255, 255, 255, 20);
+    border-bottom: 1.5px solid rgba(255, 255, 255, 51);
+    border-radius: 12px;
+    padding: 7px 12px;
     color: #F5F6FA;
-    font-weight: 600;
+    font-weight: 500;
 }
 
 QSpinBox, QLineEdit {
@@ -353,8 +370,17 @@ QComboBox:hover, QSpinBox:hover, QLineEdit:hover {
 }
 
 QComboBox::drop-down {
+    subcontrol-origin: border;
+    subcontrol-position: center right;
     border: none;
-    width: 26px;
+    width: 22px;
+    padding-right: 6px;
+}
+
+QComboBox::down-arrow {
+    image: url(__AURA_CHEVRON_ICON__);
+    width: 12px;
+    height: 12px;
 }
 
 QComboBoxPrivateContainer {
@@ -539,8 +565,12 @@ QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {
 
 
 def get_aura_qss() -> str:
-    """Return AURA_DARK_QSS with a freshly generated checkmark icon path."""
-    return AURA_DARK_QSS.replace("__AURA_CHECK_ICON__", _ensure_check_icon_path())
+    """Return AURA_DARK_QSS with freshly generated checkmark and chevron icon paths."""
+    return (
+        AURA_DARK_QSS
+        .replace("__AURA_CHECK_ICON__", _ensure_check_icon_path())
+        .replace("__AURA_CHEVRON_ICON__", _ensure_chevron_icon_path())
+    )
 
 
 def apply_expo_reveal(widget, duration_ms: int = 900) -> None:
