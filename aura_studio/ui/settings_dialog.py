@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import os
 import threading
+import webbrowser
 from pathlib import Path
 from typing import Callable, Optional
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
@@ -28,7 +29,11 @@ from aura_studio import __version__ as APP_VERSION
 from aura_studio.config import AppConfig, save_config, set_windows_autostart
 from aura_studio.hardware import RGBController
 from aura_studio.hardware.controller import list_usb_hid_keyboards
-from aura_studio.hardware.plugin_manager import download_plugin_for_device
+from aura_studio.hardware.plugin_manager import (
+    build_github_issue_url,
+    download_plugin_for_device,
+    has_curated_plugin,
+)
 from aura_studio.updater import (
     UpdateCheckResult,
     check_for_updates,
@@ -53,6 +58,7 @@ class SettingsDialog(QDialog):
         on_status_changed: Optional[Callable[[], None]] = None,
         on_fps_changed: Optional[Callable[[int], None]] = None,
         cached_update: Optional[UpdateCheckResult] = None,
+        prompt_unsupported: bool = False,
         parent=None,
     ) -> None:
         super().__init__(parent)
@@ -86,6 +92,8 @@ class SettingsDialog(QDialog):
             self._on_update_checked(cached_update)
         elif os.environ.get("QT_QPA_PLATFORM") != "offscreen":
             self._on_check_updates_clicked()
+        if prompt_unsupported and os.environ.get("QT_QPA_PLATFORM") != "offscreen":
+            QTimer.singleShot(150, self._prompt_unsupported_device_dialog)
         apply_expo_reveal(self, duration_ms=900)
 
     def _build_ui(self) -> None:
@@ -318,17 +326,72 @@ class SettingsDialog(QDialog):
         if self._on_status_changed:
             self._on_status_changed()
 
+    def _show_report_issue_popup(self, udev, message: str) -> None:
+        box = QMessageBox(self)
+        box.setWindowTitle("Compatible Plugin Not Available")
+        box.setIcon(QMessageBox.Warning)
+        box.setText(message)
+        box.setInformativeText(
+            f"Device: {udev.name} ({udev.vid:04X}:{udev.pid:04X}) via {udev.transport}.\n"
+            "Click 'Report Issue on GitHub' to request compatible support on the Aura Studio repo."
+        )
+        rep_btn = box.addButton("Report Issue on GitHub", QMessageBox.AcceptRole)
+        box.addButton("Close", QMessageBox.RejectRole)
+        box.exec()
+        if box.clickedButton() == rep_btn:
+            webbrowser.open(build_github_issue_url(udev.vid, udev.pid, udev.name, udev.transport))
+
+    def _prompt_unsupported_device_dialog(self) -> None:
+        unsupported = self.controller.get_unsupported_keyboards()
+        if not unsupported:
+            return
+        udev = unsupported[0]
+        if has_curated_plugin(udev.vid, udev.pid):
+            box = QMessageBox(self)
+            box.setWindowTitle("Compatible Hardware Plugin Available")
+            box.setIcon(QMessageBox.Information)
+            box.setText(
+                f"Detected {udev.name} ({udev.vid:04X}:{udev.pid:04X}) via {udev.transport}."
+            )
+            box.setInformativeText(
+                "An exact compatible RGB plugin is available for this keyboard.\n"
+                "Click 'Download Plugin' to install it."
+            )
+            dl_btn = box.addButton("Download Plugin", QMessageBox.AcceptRole)
+            box.addButton("Later", QMessageBox.RejectRole)
+            box.exec()
+            if box.clickedButton() == dl_btn:
+                ok, msg = download_plugin_for_device(udev.vid, udev.pid, udev.name)
+                if ok:
+                    self.controller.scan_direct_hid()
+                    self.refresh_devices()
+                    QMessageBox.information(self, "Aura Studio Plugins", msg)
+                else:
+                    self._show_report_issue_popup(udev, msg)
+        else:
+            self._show_report_issue_popup(
+                udev,
+                f"No compatible RGB plugin is available yet for {udev.name} ({udev.vid:04X}:{udev.pid:04X}).",
+            )
+
     def _on_download_plugins(self) -> None:
         unsupported = self.controller.get_unsupported_keyboards()
         if not unsupported:
             return
-        msgs = []
+        installed_msgs = []
+        missing_devs = []
         for udev in unsupported:
             ok, msg = download_plugin_for_device(udev.vid, udev.pid, udev.name)
-            msgs.append(msg)
+            if ok:
+                installed_msgs.append(msg)
+            else:
+                missing_devs.append((udev, msg))
         self.controller.scan_direct_hid()
         self.refresh_devices()
-        QMessageBox.information(self, "Aura Studio Plugins", "\n".join(msgs))
+        if installed_msgs:
+            QMessageBox.information(self, "Aura Studio Plugins", "\n".join(installed_msgs))
+        for udev, msg in missing_devs[:1]:
+            self._show_report_issue_popup(udev, msg)
 
     def _on_target_changed(self) -> None:
         target = self.target_combo.currentData()

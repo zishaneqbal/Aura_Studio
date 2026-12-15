@@ -38,7 +38,35 @@ GENERIC_WRITE = 0x40000000
 FILE_SHARE_READ = 0x00000001
 FILE_SHARE_WRITE = 0x00000002
 OPEN_EXISTING = 3
-INVALID_HANDLE_VALUE = ctypes.c_void_p(-1).value
+INVALID_HANDLE_VALUE = wintypes.HANDLE(-1).value
+
+if sys.platform == "win32":
+    _kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    _kernel32.CreateFileW.argtypes = [
+        wintypes.LPCWSTR,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        wintypes.LPVOID,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        wintypes.HANDLE,
+    ]
+    _kernel32.CreateFileW.restype = wintypes.HANDLE
+    _kernel32.DeviceIoControl.argtypes = [
+        wintypes.HANDLE,
+        wintypes.DWORD,
+        wintypes.LPVOID,
+        wintypes.DWORD,
+        wintypes.LPVOID,
+        wintypes.DWORD,
+        ctypes.POINTER(wintypes.DWORD),
+        wintypes.LPVOID,
+    ]
+    _kernel32.DeviceIoControl.restype = wintypes.BOOL
+    _kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+    _kernel32.CloseHandle.restype = wintypes.BOOL
+else:  # pragma: no cover - non-Windows platforms
+    _kernel32 = None
 
 ASUS_MODE_MAP = {
     "Static": 0,
@@ -144,9 +172,10 @@ class AsusAcpiBackend:
         return False
 
     def _open_atkacpi(self) -> bool:
+        if _kernel32 is None:
+            return False
         try:
-            kernel32 = ctypes.windll.kernel32
-            handle = kernel32.CreateFileW(
+            handle = _kernel32.CreateFileW(
                 r"\\.\ATKACPI",
                 GENERIC_READ | GENERIC_WRITE,
                 FILE_SHARE_READ | FILE_SHARE_WRITE,
@@ -158,7 +187,7 @@ class AsusAcpiBackend:
             if handle and handle != INVALID_HANDLE_VALUE:
                 self._handle = handle
                 return True
-            err = ctypes.GetLastError()
+            err = ctypes.get_last_error()
             self._last_error = f"ATKACPI open failed (WinError {err})"
         except Exception as exc:
             self._last_error = f"ATKACPI error: {exc}"
@@ -195,7 +224,7 @@ class AsusAcpiBackend:
         return False
 
     def _ioctl_devs(self, dev_id: int, arg1: int, arg2: int = 0) -> bool:
-        if not self._handle:
+        if not self._handle or _kernel32 is None:
             return False
         try:
             # ATKACPI packet: method_id (4B), payload_len (4B), dev_id (4B), arg1 (4B), arg2 (4B)
@@ -203,7 +232,7 @@ class AsusAcpiBackend:
             in_buf = struct.pack("<II", METHOD_DEVS, len(payload)) + payload
             out_buf = ctypes.create_string_buffer(64)
             bytes_ret = wintypes.DWORD(0)
-            ok = ctypes.windll.kernel32.DeviceIoControl(
+            ok = _kernel32.DeviceIoControl(
                 self._handle,
                 IOCTL_ATKACPI,
                 in_buf,
@@ -213,20 +242,22 @@ class AsusAcpiBackend:
                 ctypes.byref(bytes_ret),
                 None,
             )
+            if not ok:
+                self._last_error = f"IOCTL DEVS failed (WinError {ctypes.get_last_error()})"
             return bool(ok)
         except Exception as exc:
             self._last_error = f"IOCTL DEVS failed: {exc}"
             return False
 
     def _ioctl_dsts(self, dev_id: int) -> Optional[int]:
-        if not self._handle:
+        if not self._handle or _kernel32 is None:
             return None
         try:
             payload = struct.pack("<I", dev_id)
             in_buf = struct.pack("<II", METHOD_DSTS, len(payload)) + payload
             out_buf = ctypes.create_string_buffer(64)
             bytes_ret = wintypes.DWORD(0)
-            ok = ctypes.windll.kernel32.DeviceIoControl(
+            ok = _kernel32.DeviceIoControl(
                 self._handle,
                 IOCTL_ATKACPI,
                 in_buf,
@@ -299,13 +330,13 @@ class AsusAcpiBackend:
         ctrl_param = 0x80 | level
         if self._handle:
             ok = self._ioctl_devs(DEV_TUF_KB_BRIGHTNESS, ctrl_param, 0)
-            if level > 0:
-                ok = self._ioctl_devs(DEV_TUF_KB_BRIGHTNESS, level, 0) or ok
+            if not ok and level > 0:
+                ok = self._ioctl_devs(DEV_TUF_KB_BRIGHTNESS, level, 0)
             return ok
         if self._wmi_wmnb:
             ok = self._wmi_devs(DEV_TUF_KB_BRIGHTNESS, ctrl_param)
-            if level > 0:
-                ok = self._wmi_devs(DEV_TUF_KB_BRIGHTNESS, level) or ok
+            if not ok and level > 0:
+                ok = self._wmi_devs(DEV_TUF_KB_BRIGHTNESS, level)
             return ok
         if self._hid_dev:
             try:
@@ -345,9 +376,9 @@ class AsusAcpiBackend:
         return False
 
     def close(self) -> None:
-        if self._handle:
+        if self._handle and _kernel32 is not None:
             try:
-                ctypes.windll.kernel32.CloseHandle(self._handle)
+                _kernel32.CloseHandle(self._handle)
             except Exception:
                 pass
             self._handle = None

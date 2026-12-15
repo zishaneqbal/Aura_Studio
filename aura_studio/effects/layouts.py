@@ -50,10 +50,6 @@ def key_unit_width(key: str, overrides: Dict[str, float] | None = None) -> float
     return BASE_KEY_WIDTHS.get(key, 1.0)
 
 
-def count_physical_keys(rows: List[List[str]]) -> int:
-    return sum(1 for row in rows for key in row if not is_gap_token(key))
-
-
 KEYBOARD_LAYOUTS: Dict[str, KeyboardLayoutSpec] = {
     "60%": KeyboardLayoutSpec(
         layout_id="60%",

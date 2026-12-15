@@ -26,9 +26,9 @@ from PySide6.QtWidgets import (
     QInputDialog,
     QLabel,
     QMainWindow,
-    QMessageBox,
     QProgressBar,
     QPushButton,
+    QScrollArea,
     QSizePolicy,
     QVBoxLayout,
     QWidget,
@@ -50,10 +50,6 @@ from aura_studio.hardware import RGBController
 from aura_studio.hardware.asus_acpi import is_admin, relaunch_as_admin
 from aura_studio.hardware.controller import list_usb_hid_keyboards
 from aura_studio.hardware.layout_detector import DetectedKeyboardLayout, detect_keyboard_layout
-from aura_studio.hardware.plugin_manager import (
-    UnsupportedDevice,
-    download_plugin_for_device,
-)
 from aura_studio.updater import UpdateCheckResult, check_for_updates
 
 from .keyboard_widget import KeyboardWidget
@@ -227,7 +223,6 @@ class MainWindow(QMainWindow):
     """Primary UI for Aura Studio - Universal RGB & Lighting Controller."""
 
     hardwareChanged = Signal()
-    unsupportedDeviceFound = Signal(object)
     updateCheckFinished = Signal(object)
 
     def __init__(
@@ -253,7 +248,7 @@ class MainWindow(QMainWindow):
         self.setWindowTitle("Aura Studio - Universal RGB Controller")
         self.setWindowIcon(create_aura_logo_icon(40))
         self.resize(1080, 700)
-        self.setMinimumSize(720, 520)
+        self.setMinimumSize(780, 560)
         self.setStyleSheet(get_aura_qss())
         self._win32_icon_applied = False
 
@@ -268,7 +263,7 @@ class MainWindow(QMainWindow):
         self._on_battery: bool = False
         self._screen_on: bool = True
         self._power_notify_handle = None
-        self._prompted_vid_pids: set = set()
+        self._has_missing_plugin: bool = False
         self._detected_layout: Optional[DetectedKeyboardLayout] = None
         self._last_ui_brightness_ts: float = 0.0
         self._last_hid_bright_event_ts: float = 0.0
@@ -288,7 +283,6 @@ class MainWindow(QMainWindow):
         self._load_profile_into_ui(self.active_profile)
 
         self.hardwareChanged.connect(self._refresh_status_label)
-        self.unsupportedDeviceFound.connect(self._on_unsupported_device_popup)
         self.updateCheckFinished.connect(self._on_periodic_update_result)
         self._trigger_hardware_discovery()
 
@@ -346,6 +340,8 @@ class MainWindow(QMainWindow):
         title_lbl.setObjectName("Title")
         sub_lbl = QLabel(f"v{APP_VERSION}  •  Universal RGB Studio  •  Laptops & External Keyboards")
         sub_lbl.setObjectName("Subtitle")
+        sub_lbl.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        sub_lbl.setMinimumWidth(80)
         title_box.addWidget(title_lbl)
         title_box.addWidget(sub_lbl)
         header.addLayout(title_box)
@@ -415,7 +411,8 @@ class MainWindow(QMainWindow):
         ]:
             b = QPushButton(txt)
             b.setToolTip(tip)
-            b.setStyleSheet("padding: 4px 10px; font-size: 11px; border-radius: 13px;")
+            b.setMinimumHeight(26)
+            b.setStyleSheet("padding: 3px 8px; font-size: 11px; border-radius: 13px;")
             if obj:
                 b.setObjectName(obj)
             b.clicked.connect(slot)
@@ -424,20 +421,35 @@ class MainWindow(QMainWindow):
 
         side_lay.addSpacing(8)
 
-        # Lighting Modes section in left menu
+        # Lighting Modes section in left menu (scrollable so pills never squish or overlap)
         mode_hdr = QLabel("LIGHTING MODES")
         mode_hdr.setObjectName("SectionHeader")
         side_lay.addWidget(mode_hdr)
+
+        mode_scroll = QScrollArea()
+        mode_scroll.setObjectName("ModeScroll")
+        mode_scroll.setWidgetResizable(True)
+        mode_scroll.setFrameShape(QFrame.NoFrame)
+        mode_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        mode_scroll.viewport().setAutoFillBackground(False)
+        mode_container = QWidget()
+        mode_container.setObjectName("ModeContainer")
+        mode_lay = QVBoxLayout(mode_container)
+        mode_lay.setContentsMargins(0, 0, 2, 0)
+        mode_lay.setSpacing(6)
 
         for mode in DEFAULT_MODES:
             btn = QPushButton(mode)
             btn.setObjectName("ModeBtn")
             btn.setCheckable(True)
+            btn.setFixedHeight(34)
             btn.clicked.connect(lambda checked=False, m=mode: self._on_mode_selected(m))
             self._mode_buttons[mode] = btn
-            side_lay.addWidget(btn)
+            mode_lay.addWidget(btn)
 
-        side_lay.addStretch()
+        mode_lay.addStretch()
+        mode_scroll.setWidget(mode_container)
+        side_lay.addWidget(mode_scroll, 1)
         body.addWidget(sidebar)
 
         # --- Right Workspace ---
@@ -857,6 +869,28 @@ class MainWindow(QMainWindow):
         self.status_lbl.setText(summary)
         is_asus_hw = "asus" in self.controller.asus.manufacturer.lower()
         self.admin_btn.setVisible(is_asus_hw and not is_admin() and not self.controller.asus.connected)
+        self._has_missing_plugin = bool(self.controller.get_unsupported_keyboards())
+        self._refresh_settings_badge()
+
+    def _refresh_settings_badge(self) -> None:
+        has_upd = bool(self._available_update and self._available_update.available)
+        if self._has_missing_plugin:
+            self._update_dot.setStyleSheet(
+                "background-color: #F43F5E; border: 1.5px solid #080A12; border-radius: 4px;"
+            )
+            self._update_dot.setVisible(True)
+            self.settings_btn.setToolTip("Devices & Settings (Plugin needed for external keyboard)")
+        elif has_upd:
+            self._update_dot.setStyleSheet(
+                "background-color: #10B981; border: 1.5px solid #080A12; border-radius: 4px;"
+            )
+            self._update_dot.setVisible(True)
+            self.settings_btn.setToolTip(
+                f"Devices & Settings (Update v{self._available_update.latest_version} available)"
+            )
+        else:
+            self._update_dot.setVisible(False)
+            self.settings_btn.setToolTip("Devices, External Keyboards & Settings")
 
     def _trigger_update_check(self) -> None:
         threading.Thread(
@@ -866,12 +900,7 @@ class MainWindow(QMainWindow):
 
     def _on_periodic_update_result(self, res: UpdateCheckResult) -> None:
         self._available_update = res
-        has_upd = bool(res and res.available)
-        self._update_dot.setVisible(has_upd)
-        if has_upd:
-            self.settings_btn.setToolTip(f"Devices & Settings (Update v{res.latest_version} available)")
-        else:
-            self.settings_btn.setToolTip("Devices, External Keyboards & Settings")
+        self._refresh_settings_badge()
 
     def _trigger_hardware_discovery(self, force_rescan: bool = False) -> None:
         if force_rescan:
@@ -909,40 +938,8 @@ class MainWindow(QMainWindow):
 
             if changed or force:
                 self.hardwareChanged.emit()
-
-            # Prompt once per session if an unsupported external keyboard is connected
-            for udev in self.controller.get_unsupported_keyboards():
-                key = (udev.vid, udev.pid)
-                if key not in self._prompted_vid_pids:
-                    self._prompted_vid_pids.add(key)
-                    self.unsupportedDeviceFound.emit(udev)
-                    break
         finally:
             self._discovering_hw = False
-
-    def _on_unsupported_device_popup(self, udev: UnsupportedDevice) -> None:
-        if self.isHidden():
-            return
-        box = QMessageBox(self)
-        box.setWindowTitle("Hardware Plugin Needed")
-        box.setIcon(QMessageBox.Information)
-        box.setText(
-            f"Detected {udev.name} ({udev.vid:04X}:{udev.pid:04X}) via {udev.transport}."
-        )
-        box.setInformativeText(
-            "Aura Studio needs the hardware RGB plugin/encoding for this keyboard.\n"
-            "Click 'Download & Install' to add support in one click."
-        )
-        dl_btn = box.addButton("Download & Install", QMessageBox.AcceptRole)
-        box.addButton("Later", QMessageBox.RejectRole)
-        box.exec()
-
-        if box.clickedButton() == dl_btn:
-            ok, msg = download_plugin_for_device(udev.vid, udev.pid, udev.name)
-            if ok:
-                self.controller.scan_direct_hid()
-                self._refresh_status_label()
-            QMessageBox.information(self, "Aura Studio", msg)
 
     def _check_release_notes_popup(self) -> None:
         """Show a What's New release notes popup once after updating to a new version."""
@@ -1079,6 +1076,7 @@ class MainWindow(QMainWindow):
             on_status_changed=self._refresh_status_label,
             on_fps_changed=self._update_fps,
             cached_update=self._available_update,
+            prompt_unsupported=bool(self.controller.get_unsupported_keyboards()),
             parent=self,
         )
         self.hardwareChanged.connect(dlg.refresh_devices)

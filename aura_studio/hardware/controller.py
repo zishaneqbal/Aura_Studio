@@ -127,24 +127,10 @@ class RGBController:
             ok = self.asus.set_brightness(hw_level)
             if ok or not self.asus.connected:
                 self._last_hw_brightness = hw_level
+                self._last_builtin_poll_brightness = hw_level
             if hw_level > 0:
                 self._last_zone_color = None
             return ok
-
-    def apply_hardware_mode(
-        self,
-        color: RGB,
-        mode_name: str = "Static",
-        speed_idx: int = 1,
-        save: bool = False,
-    ) -> bool:
-        """Apply a built-in hardware mode (Static, Breathing, Color Cycle, Strobe)."""
-        with self._lock:
-            self._last_zone_color = color
-            self._last_mode = mode_name
-            return self.asus.set_rgb(
-                color[0], color[1], color[2], mode_name=mode_name, speed_idx=speed_idx, save=save
-            )
 
     def apply_frame(
         self,
@@ -170,6 +156,7 @@ class RGBController:
                 if level != self._last_hw_brightness:
                     if self.asus.set_brightness(level):
                         self._last_hw_brightness = level
+                        self._last_builtin_poll_brightness = level
                     if level > 0:
                         self._last_zone_color = None
 

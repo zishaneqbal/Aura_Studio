@@ -61,7 +61,6 @@ class EffectFrame:
 
 # Logical key names for universal ANSI 75%/laptop keyboard layout (row, col) -> name
 KEYBOARD_KEY_ROWS: List[List[str]] = KEYBOARD_LAYOUTS["75%"].rows
-TUF_A15_KEY_ROWS = KEYBOARD_KEY_ROWS
 
 
 def _build_key_xy_positions(
@@ -103,6 +102,9 @@ class EffectEngine:
         self._last_time = time.monotonic()
         self._phase = 0.0
         self._beat_flash = 0.0
+        self._bass_env = 0.0
+        self._mid_env = 0.0
+        self._treble_env = 0.0
         self._music_wave: List[float] = [0.0] * 32
         self._wave_accum: float = 0.0
         self._smoothed_zone: RGB = (0, 212, 255)
@@ -280,24 +282,33 @@ class EffectEngine:
             else:
                 self._beat_flash = max(0.0, self._beat_flash - decay_step)
 
+            is_bass_hit = getattr(audio, "is_bass_beat", False) or audio.is_beat
+            is_mid_hit = getattr(audio, "is_mid_beat", False)
+            is_treble_hit = getattr(audio, "is_treble_beat", False)
+
+            self._bass_env = 1.0 if is_bass_hit else max(0.0, self._bass_env - decay_step * 0.95)
+            self._mid_env = 1.0 if is_mid_hit else max(0.0, self._mid_env - decay_step * 1.15)
+            self._treble_env = 1.0 if is_treble_hit else max(0.0, self._treble_env - decay_step * 1.45)
+
             stops = MUSIC_PALETTES.get(profile.music_palette, MUSIC_PALETTES["Rainbow"])
             style = profile.music_style
 
             # Determine beat/pulse injection at the left edge (0.0)
             raw_energy = max(audio.bass, audio.energy) * sens
-            if raw_energy < 0.03 and not audio.is_beat:
+            if raw_energy < 0.015 and not audio.is_beat:
                 raw_energy = 0.0
 
             if style == "Bass Pulse":
-                inject = 1.0 if audio.is_beat else min(1.0, (audio.bass * sens * 2.2) ** 0.65)
-                if inject < 0.06:
+                inject = 1.0 if audio.is_beat else min(1.0, (audio.bass * sens * 1.35) ** 1.35)
+                if inject < 0.02:
                     inject = 0.0
             elif style == "Beat Flash":
-                inject = 1.0 if audio.is_beat else min(1.0, (self._beat_flash ** 0.65))
-                if inject < 0.05:
+                transient = max(0.0, (audio.bass * sens - 0.12) * 1.35) + (audio.treble * sens * 0.45)
+                inject = 1.0 if audio.is_beat else min(1.0, max(self._beat_flash * 0.85, transient ** 1.25))
+                if inject < 0.02:
                     inject = 0.0
-            else:  # Spectrum / Beat Flow
-                boosted = min(1.0, (raw_energy * 2.1) ** 0.6) if raw_energy > 0 else 0.0
+            else:  # Spectrum
+                boosted = min(1.0, (raw_energy * 1.35) ** 1.15) if raw_energy > 0 else 0.0
                 inject = 1.0 if audio.is_beat else boosted
 
             # Advance left-to-right beat wave buffer at ~38 bins/sec
@@ -321,7 +332,7 @@ class EffectEngine:
                 zone_col = hsv_to_rgb((t * 0.26 + (0.20 if audio.is_beat else 0.0)) % 1.0, 1.0, 1.0)
             else:
                 zone_col = sample_palette(stops, (t * 0.18 + (0.25 if audio.is_beat else 0.0)) % 1.0)
-            zone_lvl = min(1.0, max(inject, self._beat_flash) ** 0.55)
+            zone_lvl = min(1.0, max(inject, self._beat_flash) ** 1.15)
             zone = lerp_rgb((4, 6, 12), zone_col, zone_lvl)
 
             # Per-key rendering:
@@ -331,10 +342,10 @@ class EffectEngine:
             n_bins = len(self._music_wave)
             n_rows = max(1, len(self._active_rows))
             is_rainbow = profile.music_palette == "Rainbow"
-            bass_lvl = min(1.0, max(1.0 if audio.is_beat else 0.0, (audio.bass * sens * 2.2) ** 0.55))
+            bass_lvl = min(1.0, max(1.0 if audio.is_beat else 0.0, (audio.bass * sens * 1.35) ** 1.35))
 
             for r_idx, row in enumerate(self._active_rows):
-                row_thresh = ((n_rows - 1 - r_idx) / max(1, n_rows - 1)) * 0.82
+                row_thresh = ((n_rows - 1 - r_idx) / max(1, n_rows - 1)) * 0.88
                 y_norm = r_idx / max(1, n_rows - 1)
                 for key in row:
                     if is_gap_token(key):
@@ -346,26 +357,38 @@ class EffectEngine:
                         b1 = min(7, b0 + 1)
                         frac = f_idx - b0
                         raw_band = audio.bands[b0] * (1.0 - frac) + audio.bands[b1] * frac
-                        band_lvl = min(1.0, (raw_band * sens * 1.9) ** 0.55)
+                        if b0 <= 2:
+                            zone_beat = self._bass_env * 0.34
+                        elif b0 <= 4:
+                            zone_beat = self._mid_env * 0.34
+                        else:
+                            zone_beat = self._treble_env * 0.34
+                        band_lvl = min(1.0, ((raw_band * sens * 1.35) ** 1.12) + zone_beat)
                         if band_lvl <= row_thresh:
                             lvl = 0.0
                         else:
-                            lvl = min(1.0, (band_lvl - row_thresh) / 0.22)
+                            lvl = min(1.0, (band_lvl - row_thresh) / 0.18)
                     elif style == "Bass Pulse":
-                        # Radial distance from keyboard center (0.0 at center .. 1.0 at edges)
+                        # 3-zone radial beat response: Bass center, Mid inner ring, Treble outer edges
                         dx = (x_norm - 0.5) * 2.0
                         dy = (y_norm - 0.5) * 1.4
                         dist = min(1.0, math.sqrt(dx * dx + dy * dy) / 1.25)
-                        # Expanding center-out pulse: center leads, edges follow with bass intensity
-                        pulse_reach = min(1.0, max(bass_lvl, self._beat_flash))
-                        edge_falloff = max(0.0, 1.0 - max(0.0, dist - pulse_reach * 0.85) * 2.2)
-                        lvl = min(1.0, pulse_reach * (0.45 + 0.55 * edge_falloff))
-                    else:  # Beat Flash (L -> R beat flow)
+                        bass_pulse = min(1.0, max(bass_lvl, self._bass_env))
+                        center_hit = bass_pulse * max(0.0, 1.0 - max(0.0, dist - bass_pulse * 0.55) * 2.2)
+                        mid_val = min(1.0, max(self._mid_env, (audio.mid * sens * 1.35) ** 1.2))
+                        mid_ring = mid_val * max(0.0, 1.0 - abs(dist - 0.52) * 2.5)
+                        treble_val = min(1.0, max(self._treble_env, (audio.treble * sens * 1.55) ** 1.2))
+                        treble_edge = treble_val * max(0.0, (dist - 0.48) * 1.95)
+                        lvl = min(1.0, max(center_hit, mid_ring, treble_edge))
+                    else:  # Beat Flash (Left Bass Wave + Center Mid Pulse + Right Treble Sparkle)
                         pos = x_norm * (n_bins - 1)
                         b0 = min(n_bins - 1, int(pos))
                         b1 = min(n_bins - 1, b0 + 1)
                         frac = pos - b0
-                        lvl = min(1.0, self._music_wave[b0] * (1.0 - frac) + self._music_wave[b1] * frac)
+                        wave_lvl = self._music_wave[b0] * (1.0 - frac) + self._music_wave[b1] * frac
+                        mid_hit = max(self._mid_env, (audio.mid * sens * 1.25) ** 1.2) * max(0.0, 1.0 - abs(x_norm - 0.5) * 2.4)
+                        treble_hit = max(self._treble_env, (audio.treble * sens * 1.45) ** 1.2) * max(0.0, (x_norm - 0.58) * 2.38)
+                        lvl = min(1.0, max(wave_lvl, mid_hit * 0.9, treble_hit))
 
                     if is_rainbow:
                         col = hsv_to_rgb((x_norm * 0.85 + t * 0.25) % 1.0, 1.0, 1.0)

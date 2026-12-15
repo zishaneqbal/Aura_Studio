@@ -311,10 +311,15 @@ QPushButton#DangerBtn:hover {
     color: #FFFFFF;
 }
 
+QScrollArea#ModeScroll, QWidget#ModeContainer {
+    background: transparent;
+    border: none;
+}
+
 QPushButton#ModeBtn {
     text-align: left;
-    padding: 8px 14px;
-    border-radius: 17px;
+    padding: 7px 14px;
+    border-radius: 16px;
     background: transparent;
     border: 1px solid transparent;
     color: #949BAA;

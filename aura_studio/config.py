@@ -54,6 +54,12 @@ MODE_STYLE_OPTIONS: Dict[str, Tuple[str, ...]] = {
 }
 
 RELEASE_NOTES: Dict[str, List[str]] = {
+    "2.3.4": [
+        "Better Music Lights: Keyboard lights now stay bright even when your volume is low, keep working smoothly when you switch headphones or speakers, and react more accurately to different beats across your keyboard.",
+        "No More Lights Turning Off on Startup: If your keyboard is already lit when you open Aura Studio, it now stays on and switches smoothly to your chosen lighting style.",
+        "Cleaner Small-Window Layout: Fixed buttons changing shape or text overlapping when you make the app window smaller.",
+        "Smarter Device Add-On Alerts: Added a red dot on the Settings icon if a connected keyboard needs an extra add-on, showing only the right add-on for your exact keyboard (or an easy way to report it if one isn't available yet).",
+    ],
     "2.3.3": [
         "Updated selection bars to recessed dark optical wells with visible chevrons, removing extra right-side padding and text truncation in Settings.",
         "Styled slider status badges as Graphite Pills (#171A25) and the top-right hardware status badge as a Ghost Pill.",

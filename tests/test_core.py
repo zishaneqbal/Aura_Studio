@@ -315,8 +315,8 @@ class TestCore(unittest.TestCase):
         self.assertIn("PRTSC", frame.per_key_map)
         self.assertEqual(len(KEYBOARD_LAYOUTS), 6)
 
-    def test_mode_substyles_and_beken_plugin_fallback(self) -> None:
-        from aura_studio.hardware.plugin_manager import _probe_live_hid_spec
+    def test_mode_substyles_and_plugin_issue_reporting(self) -> None:
+        from aura_studio.hardware.plugin_manager import build_github_issue_url, has_curated_plugin
 
         engine = EffectEngine()
         # Rainbow Wave sub-styles
@@ -337,11 +337,34 @@ class TestCore(unittest.TestCase):
         f_wave = engine.compute_frame(p_wave)
         self.assertIn("G", f_wave.per_key_map)
 
-        # BEKEN (3554:FA08) Bluetooth fallback spec synthesizes cleanly
-        spec = _probe_live_hid_spec(0x3554, 0xFA08, "BEKEN Keyboard")
-        self.assertIsNotNone(spec)
-        self.assertEqual(spec.vid, 0x3554)
-        self.assertEqual(spec.pid, 0xFA08)
+        # Exact plugin matching & GitHub issue reporting URL
+        self.assertTrue(has_curated_plugin(0x258A, 0x010C))
+        self.assertFalse(has_curated_plugin(0x3554, 0xFA08))
+        issue_url = build_github_issue_url(0x3554, 0xFA08, "BEKEN Keyboard", "Bluetooth")
+        self.assertIn("https://github.com/zishaneqbal/Aura_Studio/issues/new", issue_url)
+        self.assertIn("3554", issue_url)
+        self.assertIn("FA08", issue_url)
+
+    def test_atkacpi_invalid_handle_rejected(self) -> None:
+        import ctypes.wintypes as wintypes
+        from unittest.mock import patch
+        from aura_studio.hardware import asus_acpi
+
+        if asus_acpi._kernel32 is not None:
+            self.assertIs(asus_acpi._kernel32.CreateFileW.restype, wintypes.HANDLE)
+
+        backend = asus_acpi.AsusAcpiBackend.__new__(asus_acpi.AsusAcpiBackend)
+        backend.backend_name = "Preview Only"
+        backend.connected = False
+        backend._handle = None
+        backend._wmi_wmnb = None
+        backend._hid_dev = None
+        backend._last_error = ""
+
+        with patch.object(asus_acpi, "_kernel32") as mock_k32:
+            mock_k32.CreateFileW.return_value = asus_acpi.INVALID_HANDLE_VALUE
+            self.assertFalse(backend._open_atkacpi())
+            self.assertIsNone(backend._handle)
 
 
 if __name__ == "__main__":
