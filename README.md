@@ -5,7 +5,7 @@
 **Modern Liquid Glass RGB & Ambilight Studio for Windows 10 / 11**  
 *Control your laptop keyboard and external RGB keyboards in one lightweight app - no heavy OEM bloatware or third-party servers required.*
 
-[![Version](https://img.shields.io/badge/Version-v2.3.4-00D2FF?style=for-the-badge)](https://github.com/zishaneqbal/Aura_Studio/releases/latest)
+[![Version](https://img.shields.io/badge/Version-v2.3.5-00D2FF?style=for-the-badge)](https://github.com/zishaneqbal/Aura_Studio/releases/latest)
 [![Platform](https://img.shields.io/badge/Platform-Windows%2010%20%2F%2011-00D2FF?style=for-the-badge&logo=windows11&logoColor=white)](https://github.com/zishaneqbal/Aura_Studio)
 [![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?style=for-the-badge&logo=python&logoColor=white)](https://python.org)
 [![UI](https://img.shields.io/badge/UI-PySide6%20Liquid%20Glass-7C5CFF?style=for-the-badge)](https://doc.qt.io/qtforpython-6/)
@@ -33,7 +33,7 @@ OEM lighting suites are often heavy, slow, and locked to a single brand. **Aura 
 - **🎚️ Universal 4-Step Hardware Brightness** - Clean `[Off, Low, Mid, Full]` control across all modes, with automatic startup hardware sync and bidirectional updates when pressing hardware keyboard brightness buttons (`Fn` keys / HID Consumer hotkeys).
 - **⚡ Smooth & Battery-Friendly** - Non-blocking hardware I/O thread, on-demand sensors (sleeping at ~0% CPU when unused), battery-aware adaptive refresh (up to **144 Hz** on AC), `WM_DEVICECHANGE` instant hardware auto-detection, and automatic screen-on continuous sync.
 - **🗂️ Profile Dropdown & System Tray** - Switch between `Default`, `Gaming`, `Chill`, `Cinema`, `Thermals`, and `Focus` (or create, duplicate, rename, and delete custom profiles) with Windows Auto-Start and tray controls.
-- **🔌 Exact-Match Hardware Plugins & In-App Updater** - Highlights missing external keyboard plugins via a Settings badge dot, installs only exact `VID:PID`-compatible plugins (with direct GitHub issue reporting for unsupported devices), and checks GitHub for 1-click silent updates.
+- **🔌 Exact-Match Hardware Plugins & In-App Updater** - Highlights missing external keyboard plugins via a Settings badge dot, installs only exact `VID:PID`-compatible plugins (with direct GitHub issue reporting for unsupported devices), includes a 1-click **Copy Diagnostics** button in Settings, and checks GitHub for 1-click silent updates.
 
 ---
 
@@ -61,7 +61,7 @@ OEM lighting suites are often heavy, slow, and locked to a single brand. **Aura 
 - **Samsung**: Galaxy Book / Odyssey WMI (`SABI` / `SamsungKeyboardBacklight`) & HID (`0x04E8`)
 - **Lenovo**: Legion / LOQ / IdeaPad / ThinkPad WMI & ITE RGB HID (`0x048D`)
 - **HP**: Omen / Victus / Pavilion `hpqBIntM` WMI & HP HID (`0x03F0`, `0x103C`)
-- **Acer**: Predator / Nitro `AcerGamingFunction` / `WMID_Gaming_RGB_KB` WMI
+- **Acer**: Predator / Nitro (`AcerGamingFunction` / `WMID_Gaming_RGB_KB` WMI) & **Acer ALG** (`InsydeDCHU.dll` / `CLEVO_GET` WMI)
 - **MSI**: SteelSeries (`0x1038`) & Mystic Light (`0x1462`) HID
 - **Dell / Alienware**: AlienFX HID (`0x187C`, `0x0D62`)
 - **Razer Blade**: Razer HID (`0x1532`)

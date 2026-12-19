@@ -211,18 +211,35 @@ class RGBController:
             self._frame_cond.notify()
 
     def _hw_worker_loop(self) -> None:
-        while self._worker_running:
-            with self._frame_cond:
-                while self._pending_frame is None and self._worker_running:
-                    self._frame_cond.wait(timeout=0.5)
-                if not self._worker_running:
-                    break
-                frame = self._pending_frame
-                self._pending_frame = None
-            if frame is not None:
-                zc, pkc, pkm, br = frame
+        coinit = False
+        try:
+            import pythoncom  # type: ignore
+
+            pythoncom.CoInitialize()
+            coinit = True
+        except Exception:
+            pass
+        try:
+            while self._worker_running:
+                with self._frame_cond:
+                    while self._pending_frame is None and self._worker_running:
+                        self._frame_cond.wait(timeout=0.5)
+                    if not self._worker_running:
+                        break
+                    frame = self._pending_frame
+                    self._pending_frame = None
+                if frame is not None:
+                    zc, pkc, pkm, br = frame
+                    try:
+                        self.apply_frame(zc, per_key_colors=pkc, per_key_map=pkm, brightness=br)
+                    except Exception:
+                        pass
+        finally:
+            if coinit:
                 try:
-                    self.apply_frame(zc, per_key_colors=pkc, per_key_map=pkm, brightness=br)
+                    import pythoncom  # type: ignore
+
+                    pythoncom.CoUninitialize()
                 except Exception:
                     pass
 

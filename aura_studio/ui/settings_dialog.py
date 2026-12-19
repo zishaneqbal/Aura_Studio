@@ -108,6 +108,9 @@ class SettingsDialog(QDialog):
         lay.addLayout(cols, 1)
 
         foot = QHBoxLayout()
+        diag_btn = QPushButton("Copy Diagnostics")
+        diag_btn.clicked.connect(self._on_copy_diagnostics)
+        foot.addWidget(diag_btn)
         foot.addStretch()
         close_btn = QPushButton("Done")
         close_btn.setObjectName("AccentBtn")
@@ -405,6 +408,48 @@ class SettingsDialog(QDialog):
         self.controller.asus.probe()
         self.controller.scan_direct_hid()
         self.refresh_devices()
+
+    def _on_copy_diagnostics(self) -> None:
+        lines = [
+            f"Aura Studio v{APP_VERSION}",
+            f"Manufacturer: {self.controller.asus.manufacturer}",
+            f"Backend: {self.controller.asus.backend_name} (connected={self.controller.asus.connected}, needs_admin={self.controller.asus.needs_admin})",
+            f"InsydeDCHU: {self.controller.asus._find_insyde_dchu_paths()}",
+            f"LastError: {self.controller.asus.last_error or 'None'}",
+        ]
+        try:
+            import win32com.client  # type: ignore
+
+            wmi = win32com.client.GetObject(r"winmgmts:\\.\root\wmi")
+            wmi_hits = []
+            for cls_obj in wmi.SubclassesOf():
+                cname = str(getattr(getattr(cls_obj, "Path_", None), "Class", "") or "")
+                up_c = cname.upper()
+                if any(tok in up_c for tok in ("KB", "LED", "RGB", "CLEVO", "ACER", "ALG", "CLV", "LIGHT", "ACPI")):
+                    meths = [str(m.Name) for m in getattr(cls_obj, "Methods_", [])]
+                    wmi_hits.append(f"{cname}({','.join(meths)})")
+            lines.append("WMI Matches: " + ("; ".join(wmi_hits) if wmi_hits else "None"))
+        except Exception as exc:
+            lines.append(f"WMI Scan Error: {exc}")
+
+        try:
+            import hid  # type: ignore
+
+            hid_hits = []
+            for info in hid.enumerate():
+                vid = int(info.get("vendor_id", 0))
+                pid = int(info.get("product_id", 0))
+                up = int(info.get("usage_page", 0))
+                u = int(info.get("usage", 0))
+                prod = (info.get("product_string") or "").strip()
+                if up >= 0xFF00 or up == 0x59 or vid == 0x048D or "keyboard" in prod.lower():
+                    hid_hits.append(f"{vid:04X}:{pid:04X} UP={up:04X} U={u:04X} '{prod}'")
+            lines.append("HID Matches: " + ("; ".join(hid_hits[:20]) if hid_hits else "None"))
+        except Exception as exc:
+            lines.append(f"HID Scan Error: {exc}")
+
+        QApplication.clipboard().setText("\n".join(lines))
+        QMessageBox.information(self, "Diagnostics Copied", "Hardware diagnostics copied to clipboard.")
 
     def _on_device_item_toggled(self, item: QListWidgetItem) -> None:
         dev_name = item.data(Qt.UserRole)

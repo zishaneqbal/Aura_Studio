@@ -360,7 +360,8 @@ class MainWindow(QMainWindow):
         self.admin_btn.setObjectName("AccentBtn")
         self.admin_btn.clicked.connect(self._on_relaunch_admin)
         is_asus_hw = "asus" in self.controller.asus.manufacturer.lower()
-        self.admin_btn.setVisible(is_asus_hw and not is_admin() and not self.controller.asus.connected)
+        needs_admin = (is_asus_hw and not self.controller.asus.connected) or self.controller.asus.needs_admin
+        self.admin_btn.setVisible(needs_admin and not is_admin())
         header.addWidget(self.admin_btn)
 
         self.settings_btn = QPushButton("⚙")
@@ -868,7 +869,8 @@ class MainWindow(QMainWindow):
             summary += f"  •  Detected: {self._last_usb_kbs[0]}"
         self.status_lbl.setText(summary)
         is_asus_hw = "asus" in self.controller.asus.manufacturer.lower()
-        self.admin_btn.setVisible(is_asus_hw and not is_admin() and not self.controller.asus.connected)
+        needs_admin = (is_asus_hw and not self.controller.asus.connected) or self.controller.asus.needs_admin
+        self.admin_btn.setVisible(needs_admin and not is_admin())
         self._has_missing_plugin = bool(self.controller.get_unsupported_keyboards())
         self._refresh_settings_badge()
 
@@ -1059,6 +1061,8 @@ class MainWindow(QMainWindow):
                             )
 
         has_external = bool(self.controller.direct_hid.devices)
+        if self.controller.asus.needs_admin and not is_admin() and not self.admin_btn.isVisible():
+            self.admin_btn.setVisible(True)
         flat = self.engine.frame_to_flat_list(frame) if has_external else None
         self.controller.submit_frame(
             frame.zone_color,

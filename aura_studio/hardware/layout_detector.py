@@ -181,6 +181,7 @@ def infer_laptop_layout(manufacturer: str = "", model: str = "") -> str:
             "strix", "scar", "legion", "loq", "ideapad", "victus", "omen 16",
             "omen 17", "pavilion 15", "envy 16", "nitro", "helios", "predator",
             "katana", "raider", "vector", "sword", "pulse", "stealth 16",
+            "alg", "al15", "al16",
             "inspiron 15", "inspiron 16", "precision", "thinkpad p",
             "thinkpad t15", "thinkpad t16", "thinkpad e15", "thinkpad e16",
             "galaxy book pro 16", "galaxy book ultra", "15", "16", "17", "18",

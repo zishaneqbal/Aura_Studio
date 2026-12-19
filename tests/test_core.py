@@ -366,6 +366,80 @@ class TestCore(unittest.TestCase):
             self.assertFalse(backend._open_atkacpi())
             self.assertIsNone(backend._handle)
 
+    def test_acer_alg_clevo_wmi_support(self) -> None:
+        from aura_studio.hardware.layout_detector import infer_laptop_layout
+        from aura_studio.hardware.universal_laptop import UniversalLaptopBackend
+
+        self.assertEqual(infer_laptop_layout("Acer", "Acer ALG AL15G-53"), "96%")
+
+        sent = []
+
+        class _MockClevoWmi:
+            def SetKBLED(self, data: int) -> None:
+                sent.append(data)
+
+        class _MockDeniedClevoWmi:
+            def SetKBLED(self, data: int) -> None:
+                raise RuntimeError("(-2147024891, 'Access is denied.', None, None)")
+
+        backend = UniversalLaptopBackend.__new__(UniversalLaptopBackend)
+        backend.backend_name = "Acer ALG / Clevo WMI"
+        backend.connected = True
+        backend.manufacturer = "Acer"
+        backend._asus = type("_AsusStub", (), {"connected": False, "last_error": ""})()
+        backend._hid_dev = None
+        backend._hid_proto = ""
+        backend._lamp_count = 104
+        backend._wmi_obj = _MockClevoWmi()
+        backend._wmi_brand = "Clevo"
+        backend._wmi_cls_name = ""
+        backend._wmi_owner_tid = 0
+        backend._wmi_thread_objs = {}
+        backend._dchu_dll = None
+        backend._dchu_set = None
+        backend._dchu_path = ""
+        backend.needs_admin = False
+        backend._last_error = ""
+
+        # Color (R=0x11, G=0x22, B=0x33) -> BRG 0x331122 across zones F0, F1, F2
+        self.assertTrue(backend.set_rgb(0x11, 0x22, 0x33))
+        self.assertEqual(sent, [0xF0331122, 0xF1331122, 0xF2331122])
+
+        sent.clear()
+        self.assertTrue(backend.set_brightness(3))
+        self.assertEqual(sent, [0x00001000, 0xF40000FF])
+
+        sent.clear()
+        self.assertTrue(backend.set_brightness(0))
+        self.assertEqual(sent, [0xF4000000, 0x0000A000])
+
+        # Access denied sets needs_admin=True so UI prompts Run as Admin
+        backend._wmi_obj = _MockDeniedClevoWmi()
+        self.assertFalse(backend.set_brightness(2))
+        self.assertTrue(backend.needs_admin)
+
+        # InsydeDCHU.dll path (Acer ALG AL15G-52 / AL15G-53)
+        dchu_calls = []
+
+        def _fake_dchu(cmd: int, buf, length: int) -> int:
+            dchu_calls.append((cmd, [buf[i] for i in range(length)]))
+            return 0
+
+        backend._wmi_obj = None
+        backend._dchu_set = _fake_dchu
+        self.assertTrue(backend.set_rgb(0x11, 0x22, 0x33))
+        self.assertEqual(
+            dchu_calls,
+            [
+                (0x67, [0x22, 0x11, 0x33, 0xF0]),
+                (0x67, [0x22, 0x11, 0x33, 0xF1]),
+                (0x67, [0x22, 0x11, 0x33, 0xF2]),
+            ],
+        )
+        dchu_calls.clear()
+        self.assertTrue(backend.set_brightness(3))
+        self.assertEqual(dchu_calls, [(0x67, [0, 0, 1, 0xE0]), (0x67, [255, 0, 0, 0xF4])])
+
 
 if __name__ == "__main__":
     unittest.main()

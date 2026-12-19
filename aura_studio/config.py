@@ -54,6 +54,11 @@ MODE_STYLE_OPTIONS: Dict[str, Tuple[str, ...]] = {
 }
 
 RELEASE_NOTES: Dict[str, List[str]] = {
+    "2.3.5": [
+        "Acer ALG Laptop Support: Added full RGB keyboard detection, brightness control, and numpad layout preview for Acer ALG laptops and Clevo-based systems.",
+        "Smoother Laptop Sync: Improved background hardware communication so laptops controlled by built-in system drivers sync reliably, and automatically prompt Run as Admin if needed.",
+        "1-Click Support Info: Added a Copy Diagnostics button in Settings so you can easily copy your keyboard hardware details if you ever need help.",
+    ],
     "2.3.4": [
         "Better Music Lights: Keyboard lights now stay bright even when your volume is low, keep working smoothly when you switch headphones or speakers, and react more accurately to different beats across your keyboard.",
         "No More Lights Turning Off on Startup: If your keyboard is already lit when you open Aura Studio, it now stays on and switches smoothly to your chosen lighting style.",
