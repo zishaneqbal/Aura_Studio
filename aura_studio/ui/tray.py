@@ -36,7 +36,7 @@ class AuraTrayIcon(QSystemTrayIcon):
         self.setContextMenu(self._menu)
 
     def _on_activated(self, reason: QSystemTrayIcon.ActivationReason) -> None:
-        if reason in (QSystemTrayIcon.Trigger, QSystemTrayIcon.DoubleClick):
+        if reason in (QSystemTrayIcon.ActivationReason.Trigger, QSystemTrayIcon.ActivationReason.DoubleClick):
             self._on_show()
 
     def rebuild_menu(self, profiles: list[str]) -> None:

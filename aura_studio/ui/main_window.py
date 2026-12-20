@@ -24,7 +24,9 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QInputDialog,
     QLabel,
+    QListView,
     QMainWindow,
+    QMessageBox,
     QProgressBar,
     QPushButton,
     QScrollArea,
@@ -94,8 +96,8 @@ def _color_dot_icon(rgb: list[int], size: int = 10) -> QIcon:
     pm = QPixmap(size, size)
     pm.fill(QColor(0, 0, 0, 0))
     p = QPainter(pm)
-    p.setRenderHint(QPainter.Antialiasing)
-    p.setPen(Qt.NoPen)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    p.setPen(Qt.PenStyle.NoPen)
     p.setBrush(QColor(rgb[0], rgb[1], rgb[2]))
     p.drawEllipse(1, 1, size - 2, size - 2)
     p.end()
@@ -123,7 +125,7 @@ class LiquidBackdrop(QWidget):
         if self._brightness <= 0.005:
             return pm
         p = QPainter(pm)
-        p.setRenderHint(QPainter.Antialiasing)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
         t = time.monotonic() - self._t0
 
         ar, ag, ab = self._accent
@@ -154,7 +156,7 @@ class LiquidBackdrop(QWidget):
             grad.setColorAt(0.0, col)
             grad.setColorAt(1.0, QColor(col.red(), col.green(), col.blue(), 0))
             p.setBrush(grad)
-            p.setPen(Qt.NoPen)
+            p.setPen(Qt.PenStyle.NoPen)
             p.drawEllipse(QPointF(cx, cy), rad, rad)
         p.end()
         return pm
@@ -166,7 +168,7 @@ class LiquidBackdrop(QWidget):
             self._last_render = now
 
         painter = QPainter(self)
-        painter.setRenderHint(QPainter.SmoothPixmapTransform)
+        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
         painter.drawPixmap(self.rect(), self._cache)
 
 class LiquidComboBox(QComboBox):
@@ -174,10 +176,12 @@ class LiquidComboBox(QComboBox):
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
-        self.setFocusPolicy(Qt.NoFocus)
+        self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.activated.connect(lambda _idx: self.clearFocus())
         try:
-            self.view().setSpacing(2)
+            view = self.view()
+            if isinstance(view, QListView):
+                view.setSpacing(2)
         except Exception:
             pass
 
@@ -194,13 +198,13 @@ class LiquidComboBox(QComboBox):
 
     def keyPressEvent(self, event) -> None:
         key = event.key()
-        if key == Qt.Key_Space:
+        if key == Qt.Key.Key_Space:
             event.ignore()
             return
         if key in (
-            Qt.Key_Up, Qt.Key_Down, Qt.Key_PageUp, Qt.Key_PageDown,
-            Qt.Key_Home, Qt.Key_End, Qt.Key_Return, Qt.Key_Enter,
-            Qt.Key_Escape, Qt.Key_Tab, Qt.Key_Backtab,
+            Qt.Key.Key_Up, Qt.Key.Key_Down, Qt.Key.Key_PageUp, Qt.Key.Key_PageDown,
+            Qt.Key.Key_Home, Qt.Key.Key_End, Qt.Key.Key_Return, Qt.Key.Key_Enter,
+            Qt.Key.Key_Escape, Qt.Key.Key_Tab, Qt.Key.Key_Backtab,
         ):
             super().keyPressEvent(event)
             return
@@ -209,7 +213,7 @@ class LiquidComboBox(QComboBox):
         mods = event.modifiers()
         # Block plain unmodified single-letter presses; allow Alt/Ctrl/Meta + first letter
         if txt and len(txt) == 1 and txt.isalnum():
-            if mods & (Qt.AltModifier | Qt.ControlModifier | Qt.MetaModifier):
+            if mods & (Qt.KeyboardModifier.AltModifier | Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.MetaModifier):
                 ch = txt.lower()
                 cur = self.currentIndex()
                 count = self.count()
@@ -240,7 +244,7 @@ class MainWindow(QMainWindow):
     ) -> None:
         super().__init__()
         try:
-            QApplication.setEffectEnabled(Qt.UI_AnimateCombo, False)
+            QApplication.setEffectEnabled(Qt.UIEffect.UI_AnimateCombo, False)
         except Exception:
             pass
         self.cfg = config
@@ -298,7 +302,7 @@ class MainWindow(QMainWindow):
 
         interval_ms = max(6, int(1000 / max(10, self.cfg.fps_limit)))
         self._timer = QTimer(self)
-        self._timer.setTimerType(Qt.PreciseTimer)
+        self._timer.setTimerType(Qt.TimerType.PreciseTimer)
         self._timer.timeout.connect(self._on_tick)
         self._timer.start(interval_ms)
 
@@ -350,7 +354,7 @@ class MainWindow(QMainWindow):
         title_lbl.setObjectName("Title")
         sub_lbl = QLabel(f"v{APP_VERSION}  •  Universal RGB Studio  •  Laptops & External Keyboards")
         sub_lbl.setObjectName("Subtitle")
-        sub_lbl.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        sub_lbl.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         sub_lbl.setMinimumWidth(80)
         title_box.addWidget(title_lbl)
         title_box.addWidget(sub_lbl)
@@ -385,7 +389,7 @@ class MainWindow(QMainWindow):
         self._update_dot.setStyleSheet(
             "background-color: #10B981; border: 1.5px solid #080A12; border-radius: 4px;"
         )
-        self._update_dot.setAttribute(Qt.WA_TransparentForMouseEvents, True)
+        self._update_dot.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
         self._update_dot.hide()
         header.addWidget(self.settings_btn)
 
@@ -440,9 +444,11 @@ class MainWindow(QMainWindow):
         mode_scroll = QScrollArea()
         mode_scroll.setObjectName("ModeScroll")
         mode_scroll.setWidgetResizable(True)
-        mode_scroll.setFrameShape(QFrame.NoFrame)
-        mode_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        mode_scroll.viewport().setAutoFillBackground(False)
+        mode_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        mode_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        vp = mode_scroll.viewport()
+        if vp is not None:
+            vp.setAutoFillBackground(False)
         mode_container = QWidget()
         mode_container.setObjectName("ModeContainer")
         mode_lay = QVBoxLayout(mode_container)
@@ -486,7 +492,7 @@ class MainWindow(QMainWindow):
         kb_lay.addLayout(kb_top)
 
         self.keyboard_widget = KeyboardWidget()
-        self.keyboard_widget.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+        self.keyboard_widget.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         self.keyboard_widget.keyClicked.connect(self._on_key_painted)
         kb_lay.addWidget(self.keyboard_widget, 1)
         right_col.addWidget(kb_card, 3)
@@ -501,7 +507,7 @@ class MainWindow(QMainWindow):
         # Left side of unified box: Brightness, Speed, Colors (equal 50% width)
         self.basic_panel = QWidget()
         self.basic_panel.setStyleSheet("background: transparent;")
-        self.basic_panel.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        self.basic_panel.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         basic_col = QVBoxLayout(self.basic_panel)
         basic_col.setContentsMargins(0, 0, 0, 0)
         basic_col.setSpacing(11)
@@ -516,12 +522,12 @@ class MainWindow(QMainWindow):
         b_row.setSpacing(10)
         b_lbl = QLabel("Brightness")
         b_lbl.setFixedWidth(92)
-        self.brightness_slider = OpticalSlider(Qt.Horizontal)
+        self.brightness_slider = OpticalSlider(Qt.Orientation.Horizontal)
         self.brightness_slider.setRange(0, 3)
         self.brightness_slider.valueChanged.connect(self._on_brightness_changed)
         self.brightness_val_lbl = QLabel("Full")
         self.brightness_val_lbl.setObjectName("ValueBadge")
-        self.brightness_val_lbl.setAlignment(Qt.AlignCenter)
+        self.brightness_val_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.brightness_val_lbl.setFixedWidth(56)
         b_row.addWidget(b_lbl)
         b_row.addWidget(self.brightness_slider, 1)
@@ -536,12 +542,12 @@ class MainWindow(QMainWindow):
         s_row.setSpacing(10)
         s_lbl = QLabel("Effect Speed")
         s_lbl.setFixedWidth(92)
-        self.speed_slider = OpticalSlider(Qt.Horizontal)
+        self.speed_slider = OpticalSlider(Qt.Orientation.Horizontal)
         self.speed_slider.setRange(1, 100)
         self.speed_slider.valueChanged.connect(self._on_speed_changed)
         self.speed_val_lbl = QLabel("60%")
         self.speed_val_lbl.setObjectName("ValueBadge")
-        self.speed_val_lbl.setAlignment(Qt.AlignCenter)
+        self.speed_val_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.speed_val_lbl.setFixedWidth(56)
         s_row.addWidget(s_lbl)
         s_row.addWidget(self.speed_slider, 1)
@@ -588,14 +594,14 @@ class MainWindow(QMainWindow):
 
         # Subtle vertical divider centered between both equal columns
         self.ctrl_divider = QFrame()
-        self.ctrl_divider.setFrameShape(QFrame.VLine)
+        self.ctrl_divider.setFrameShape(QFrame.Shape.VLine)
         self.ctrl_divider.setStyleSheet("background-color: rgba(255, 255, 255, 22); max-width: 1px; border: none;")
         ctrl_card_lay.addWidget(self.ctrl_divider)
 
         # Right side of unified box: Dynamic Sensor & Mode Options (equal 50% width)
         self.dyn_panel = QWidget()
         self.dyn_panel.setStyleSheet("background: transparent;")
-        self.dyn_panel.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        self.dyn_panel.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         dyn_lay = QVBoxLayout(self.dyn_panel)
         dyn_lay.setContentsMargins(0, 0, 0, 0)
         dyn_lay.setSpacing(10)
@@ -640,7 +646,7 @@ class MainWindow(QMainWindow):
 
         sens_row = QHBoxLayout()
         sens_row.addWidget(QLabel("Audio Gain:"))
-        self.sens_slider = OpticalSlider(Qt.Horizontal)
+        self.sens_slider = OpticalSlider(Qt.Orientation.Horizontal)
         self.sens_slider.setRange(30, 300)
         self.sens_slider.valueChanged.connect(self._on_sens_changed)
         sens_row.addWidget(self.sens_slider, 1)
@@ -710,7 +716,7 @@ class MainWindow(QMainWindow):
         a_lay = QHBoxLayout(self.ambilight_panel)
         a_lay.setContentsMargins(0, 0, 0, 0)
         a_lay.addWidget(QLabel("Ambilight Smoothing:"))
-        self.ambilight_slider = OpticalSlider(Qt.Horizontal)
+        self.ambilight_slider = OpticalSlider(Qt.Orientation.Horizontal)
         self.ambilight_slider.setRange(5, 95)
         self.ambilight_slider.valueChanged.connect(self._on_ambilight_changed)
         a_lay.addWidget(self.ambilight_slider, 1)
@@ -722,7 +728,7 @@ class MainWindow(QMainWindow):
         r_lay = QHBoxLayout(self.reactive_panel)
         r_lay.setContentsMargins(0, 0, 0, 0)
         r_lay.addWidget(QLabel("Key Fade Decay:"))
-        self.reactive_slider = OpticalSlider(Qt.Horizontal)
+        self.reactive_slider = OpticalSlider(Qt.Orientation.Horizontal)
         self.reactive_slider.setRange(100, 1000)
         self.reactive_slider.valueChanged.connect(self._on_reactive_changed)
         self.reactive_val_lbl = QLabel("350ms")
@@ -740,8 +746,8 @@ class MainWindow(QMainWindow):
 
         # Prevent buttons from retaining focus so Spacebar never re-triggers clicked buttons
         for btn in self.findChildren(QPushButton):
-            btn.setFocusPolicy(Qt.NoFocus)
-        self.setFocusPolicy(Qt.ClickFocus)
+            btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
 
     # --- Profile & Mode Visibility ---
 
@@ -1031,23 +1037,23 @@ class MainWindow(QMainWindow):
         hdr_row.setSpacing(12)
         logo = QLabel()
         logo.setFixedSize(40, 40)
-        logo.setAlignment(Qt.AlignCenter)
+        logo.setAlignment(Qt.AlignmentFlag.AlignCenter)
         logo.setPixmap(create_aura_logo_pixmap(38))
-        hdr_row.addWidget(logo, 0, Qt.AlignVCenter)
+        hdr_row.addWidget(logo, 0, Qt.AlignmentFlag.AlignVCenter)
 
         title_col = QVBoxLayout()
         title_col.setContentsMargins(0, 0, 0, 0)
         title_col.setSpacing(2)
         t_lbl = QLabel(f"AURA STUDIO v{APP_VERSION}")
         t_lbl.setObjectName("Title")
-        t_lbl.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
+        t_lbl.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
         s_lbl = QLabel("Release Notes & What's New")
         s_lbl.setObjectName("Subtitle")
-        s_lbl.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
+        s_lbl.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
         title_col.addWidget(t_lbl)
         title_col.addWidget(s_lbl)
         hdr_row.addLayout(title_col)
-        hdr_row.setAlignment(title_col, Qt.AlignVCenter)
+        hdr_row.setAlignment(title_col, Qt.AlignmentFlag.AlignVCenter)
         hdr_row.addStretch()
         lay.addLayout(hdr_row)
 
@@ -1284,11 +1290,11 @@ class MainWindow(QMainWindow):
         cur = self.active_profile.color if is_primary else self.active_profile.secondary_color
         dlg = QColorDialog(QColor(cur[0], cur[1], cur[2]), self)
         dlg.setWindowTitle("Pick RGB Color")
-        dlg.setOption(QColorDialog.DontUseNativeDialog, True)
+        dlg.setOption(QColorDialog.ColorDialogOption.DontUseNativeDialog, True)
         bbox = dlg.findChild(QDialogButtonBox)
         if bbox is not None:
-            ok_btn = bbox.button(QDialogButtonBox.Ok)
-            cancel_btn = bbox.button(QDialogButtonBox.Cancel)
+            ok_btn = bbox.button(QDialogButtonBox.StandardButton.Ok)
+            cancel_btn = bbox.button(QDialogButtonBox.StandardButton.Cancel)
             if ok_btn is not None:
                 ok_btn.setObjectName("UpdateReadyBtn")
                 ok_btn.style().unpolish(ok_btn)
@@ -1297,7 +1303,7 @@ class MainWindow(QMainWindow):
                 cancel_btn.setObjectName("DangerBtn")
                 cancel_btn.style().unpolish(cancel_btn)
                 cancel_btn.style().polish(cancel_btn)
-        if dlg.exec() == QDialog.Accepted:
+        if dlg.exec() == QDialog.DialogCode.Accepted:
             chosen = dlg.selectedColor()
             if chosen.isValid():
                 rgb = [chosen.red(), chosen.green(), chosen.blue()]

@@ -12,6 +12,7 @@ from aura_studio.hardware import RGBController
 from aura_studio.ui import AuraTrayIcon, MainWindow
 from aura_studio.ui.theme import create_aura_logo_icon
 
+
 def main() -> int:
     try:
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("AuraStudio.RGBController.2")
@@ -48,12 +49,20 @@ def main() -> int:
         on_exit_requested=_quit_app,
     )
 
+    def _show_window() -> None:
+        window.showNormal()
+        window.activateWindow()
+
+    def _exit_app() -> None:
+        window.force_quit()
+        _quit_app()
+
     tray = AuraTrayIcon(
         profiles=list(cfg.profiles.keys()),
-        on_show=lambda: (window.showNormal(), window.activateWindow()),
+        on_show=_show_window,
         on_select_profile=window.select_profile_external,
         on_set_brightness=window.set_brightness_external,
-        on_exit=lambda: (window.force_quit(), _quit_app()),
+        on_exit=_exit_app,
     )
     tray_holder.append(tray)
     tray.show()
@@ -63,6 +72,7 @@ def main() -> int:
         window.show()
 
     return app.exec()
+
 
 if __name__ == "__main__":
     sys.exit(main())

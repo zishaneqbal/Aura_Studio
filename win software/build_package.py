@@ -11,6 +11,7 @@ ASSETS = ROOT / "assets"
 ICO_PATH = ASSETS / "aura_studio.ico"
 DIST = ROOT / "dist"
 
+
 def generate_icon() -> None:
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
     if str(PROJ_ROOT) not in sys.path:
@@ -29,10 +30,10 @@ def generate_icon() -> None:
     for s in (16, 24, 32, 48, 64, 128, 256):
         pm = create_aura_logo_pixmap(s)
         buf = QBuffer()
-        buf.open(QIODevice.WriteOnly)
+        buf.open(QIODevice.OpenModeFlag.WriteOnly)
         pm.save(buf, "PNG")
         buf.close()
-        frames.append(Image.open(io.BytesIO(bytes(buf.data()))))
+        frames.append(Image.open(io.BytesIO(buf.data().data())))
 
     frames[-1].save(
         ICO_PATH,
@@ -40,6 +41,7 @@ def generate_icon() -> None:
         append_images=frames[:-1],
     )
     print(f"Generated multi-size icon: {ICO_PATH}")
+
 
 def build_app_exe() -> None:
     pyinstaller = str(Path(sys.executable).parent / "pyinstaller.exe")

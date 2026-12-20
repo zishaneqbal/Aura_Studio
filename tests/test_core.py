@@ -116,7 +116,7 @@ class TestCore(unittest.TestCase):
         vLeds: [1, 2, 3, 4]
         """
         spec = parse_signalrgb_js_plugin(sample_js, 0x1234, 0x5678)
-        self.assertIsNotNone(spec)
+        assert spec is not None
         self.assertEqual(spec.name, "Test Board")
         self.assertEqual(spec.header, [0x06, 0x08, 0x00, 0x01])
         self.assertEqual(spec.packet_size, 520)
@@ -219,9 +219,9 @@ class TestCore(unittest.TestCase):
         from PySide6.QtCore import Qt
         from PySide6.QtTest import QTest
 
-        self.assertEqual(win.mode_style_combo.focusPolicy(), Qt.NoFocus)
-        self.assertEqual(win.settings_btn.focusPolicy(), Qt.NoFocus)
-        QTest.keyClick(win.mode_style_combo, Qt.Key_Space)
+        self.assertEqual(win.mode_style_combo.focusPolicy(), Qt.FocusPolicy.NoFocus)
+        self.assertEqual(win.settings_btn.focusPolicy(), Qt.FocusPolicy.NoFocus)
+        QTest.keyClick(win.mode_style_combo, Qt.Key.Key_Space)
         self.assertFalse(win.mode_style_combo.view().isVisible())
 
         # Verify background update ready highlights settings button without update dot
@@ -411,7 +411,7 @@ class TestCore(unittest.TestCase):
         backend.backend_name = "Acer ALG / Clevo WMI"
         backend.connected = True
         backend.manufacturer = "Acer"
-        backend._asus = type("_AsusStub", (), {"connected": False, "last_error": ""})()
+        backend._asus = type("_AsusStub", (), {"connected": False, "last_error": ""})()  # type: ignore[assignment]
         backend._hid_dev = None
         backend._hid_proto = ""
         backend._lamp_count = 104

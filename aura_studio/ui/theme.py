@@ -16,8 +16,8 @@ def _ensure_check_icon_path() -> str:
             pm = QPixmap(32, 32)
             pm.fill(QColor(0, 0, 0, 0))
             p = QPainter(pm)
-            p.setRenderHint(QPainter.Antialiasing)
-            pen = QPen(QColor("#FFFFFF"), 4.2, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin)
+            p.setRenderHint(QPainter.RenderHint.Antialiasing)
+            pen = QPen(QColor("#FFFFFF"), 4.2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin)
             p.setPen(pen)
             path = QPainterPath()
             path.moveTo(QPointF(7.5, 16.5))
@@ -39,8 +39,8 @@ def _ensure_chevron_icon_path() -> str:
             pm = QPixmap(16, 16)
             pm.fill(QColor(0, 0, 0, 0))
             p = QPainter(pm)
-            p.setRenderHint(QPainter.Antialiasing)
-            pen = QPen(QColor("#C6CBD6"), 1.8, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin)
+            p.setRenderHint(QPainter.RenderHint.Antialiasing)
+            pen = QPen(QColor("#C6CBD6"), 1.8, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin)
             p.setPen(pen)
             path = QPainterPath()
             path.moveTo(QPointF(4.0, 6.0))
@@ -58,7 +58,7 @@ def create_aura_logo_pixmap(size: int = 40) -> QPixmap:
     pm = QPixmap(size, size)
     pm.fill(QColor(0, 0, 0, 0))
     p = QPainter(pm)
-    p.setRenderHint(QPainter.Antialiasing)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
 
     s = float(size)
     grad = QLinearGradient(0, 0, s, s)
@@ -91,7 +91,7 @@ def create_aura_logo_pixmap(size: int = 40) -> QPixmap:
         row_avail = s - pad_x * 2 - gap * (len(cols) - 1)
         for c, w_frac in zip(cols, widths):
             kw = row_avail * w_frac
-            p.setPen(Qt.NoPen)
+            p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(c)
             p.drawRoundedRect(QRectF(x, y, kw, key_h), key_h * 0.4, key_h * 0.4)
             x += kw + gap
@@ -671,7 +671,7 @@ def apply_expo_reveal(widget, duration_ms: int = 900) -> None:
         anim.setDuration(max(120, int(duration_ms)))
         anim.setStartValue(0.0)
         anim.setEndValue(1.0)
-        anim.setEasingCurve(QEasingCurve.OutExpo)
+        anim.setEasingCurve(QEasingCurve.Type.OutExpo)
         widget._expo_reveal_anim = anim
         anim.start()
     except Exception:
@@ -680,11 +680,11 @@ def apply_expo_reveal(widget, duration_ms: int = 900) -> None:
 class OpticalSlider(QSlider):
     """OpticalSlider: recessed optical track, cobalt glow fill, and glass thumb."""
 
-    def __init__(self, orientation=Qt.Horizontal, parent=None) -> None:
+    def __init__(self, orientation=Qt.Orientation.Horizontal, parent=None) -> None:
         super().__init__(orientation, parent)
         self._hovered = False
         self.setMinimumHeight(24)
-        self.setCursor(Qt.PointingHandCursor)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
 
     def enterEvent(self, event) -> None:
         self._hovered = True
@@ -698,7 +698,7 @@ class OpticalSlider(QSlider):
 
     def paintEvent(self, event) -> None:
         p = QPainter(self)
-        p.setRenderHint(QPainter.Antialiasing)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
 
         w = float(self.width())
         h = float(self.height())
@@ -709,7 +709,7 @@ class OpticalSlider(QSlider):
         track_rect = QRectF(pad_x, track_y, track_w, track_h)
 
         # 1. Recessed Optical Track (.optical-glass-input cavity)
-        p.setPen(Qt.NoPen)
+        p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(QColor(16, 19, 29, 225))
         p.drawRoundedRect(track_rect, 4.0, 4.0)
         # Top inner shadow & bottom catchlight rim
@@ -729,7 +729,7 @@ class OpticalSlider(QSlider):
             grad.setColorAt(0.0, QColor("#2563EB"))
             grad.setColorAt(0.65, QColor("#3B82F6"))
             grad.setColorAt(1.0, QColor("#60A5FA"))
-            p.setPen(Qt.NoPen)
+            p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(grad)
             p.drawRoundedRect(fill_rect, 4.0, 4.0)
 
@@ -738,7 +738,7 @@ class OpticalSlider(QSlider):
             for step in range(1, span):
                 sx = pad_x + (track_w * step / span)
                 p.setBrush(QColor(255, 255, 255, 165 if step <= self.value() else 70))
-                p.setPen(Qt.NoPen)
+                p.setPen(Qt.PenStyle.NoPen)
                 p.drawEllipse(QPointF(sx, h * 0.5), 1.7, 1.7)
 
         # 3. Optical Glass Thumb
@@ -752,7 +752,7 @@ class OpticalSlider(QSlider):
             aura.setColorAt(0.0, QColor(59, 130, 246, 110))
             aura.setColorAt(1.0, QColor(59, 130, 246, 0))
             p.setBrush(aura)
-            p.setPen(Qt.NoPen)
+            p.setPen(Qt.PenStyle.NoPen)
             p.drawEllipse(QPointF(cx, cy), r + 4.5, r + 4.5)
 
         thumb_grad = QRadialGradient(QPointF(cx, cy - r * 0.25), r * 1.15)

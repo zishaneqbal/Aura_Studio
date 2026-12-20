@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
     QLabel,
+    QListView,
     QListWidget,
     QListWidgetItem,
     QMessageBox,
@@ -86,9 +87,11 @@ class SettingsDialog(QDialog):
         self.refresh_devices()
         for cb in (self.target_combo, self.fps_combo, self.layout_combo):
             try:
-                cb.setFocusPolicy(Qt.NoFocus)
-                cb.setSizeAdjustPolicy(QComboBox.AdjustToContents)
-                cb.view().setSpacing(2)
+                cb.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+                cb.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
+                view = cb.view()
+                if isinstance(view, QListView):
+                    view.setSpacing(2)
             except Exception:
                 pass
         if self._downloaded_update_path is not None:
@@ -317,10 +320,10 @@ class SettingsDialog(QDialog):
         direct_devs = self.controller.get_direct_hid_devices()
         for dev in direct_devs:
             item = QListWidgetItem(f"{dev.name}  [{dev.transport} • {dev.protocol} • {dev.led_count} LEDs]")
-            item.setData(Qt.UserRole, dev.name)
-            item.setFlags(item.flags() | Qt.ItemIsUserCheckable)
+            item.setData(Qt.ItemDataRole.UserRole, dev.name)
+            item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
             checked = dev.name not in self.cfg.disabled_devices
-            item.setCheckState(Qt.Checked if checked else Qt.Unchecked)
+            item.setCheckState(Qt.CheckState.Checked if checked else Qt.CheckState.Unchecked)
             self.device_list.addItem(item)
 
         unsupported = self.controller.get_unsupported_keyboards()
@@ -328,7 +331,7 @@ class SettingsDialog(QDialog):
             item = QListWidgetItem(
                 f"{udev.name} ({udev.vid:04X}:{udev.pid:04X}) [{udev.transport}] - Plugin needed (click Download Needed Plugins)"
             )
-            item.setFlags(Qt.NoItemFlags)
+            item.setFlags(Qt.ItemFlag.NoItemFlags)
             self.device_list.addItem(item)
 
         self.download_plugins_btn.setVisible(bool(unsupported))
@@ -337,7 +340,7 @@ class SettingsDialog(QDialog):
             item = QListWidgetItem(
                 "No external RGB keyboards detected yet. Plug in or pair a keyboard and click Re-scan Hardware."
             )
-            item.setFlags(Qt.NoItemFlags)
+            item.setFlags(Qt.ItemFlag.NoItemFlags)
             self.device_list.addItem(item)
 
         self.device_list.blockSignals(False)
@@ -348,14 +351,14 @@ class SettingsDialog(QDialog):
     def _show_report_issue_popup(self, udev, message: str) -> None:
         box = QMessageBox(self)
         box.setWindowTitle("Compatible Plugin Not Available")
-        box.setIcon(QMessageBox.Warning)
+        box.setIcon(QMessageBox.Icon.Warning)
         box.setText(message)
         box.setInformativeText(
             f"Device: {udev.name} ({udev.vid:04X}:{udev.pid:04X}) via {udev.transport}.\n"
             "Click 'Report Issue on GitHub' to request compatible support on the Aura Studio repo."
         )
-        rep_btn = box.addButton("Report Issue on GitHub", QMessageBox.AcceptRole)
-        box.addButton("Close", QMessageBox.RejectRole)
+        rep_btn = box.addButton("Report Issue on GitHub", QMessageBox.ButtonRole.AcceptRole)
+        box.addButton("Close", QMessageBox.ButtonRole.RejectRole)
         box.exec()
         if box.clickedButton() == rep_btn:
             webbrowser.open(build_github_issue_url(udev.vid, udev.pid, udev.name, udev.transport))
@@ -368,7 +371,7 @@ class SettingsDialog(QDialog):
         if has_curated_plugin(udev.vid, udev.pid):
             box = QMessageBox(self)
             box.setWindowTitle("Compatible Hardware Plugin Available")
-            box.setIcon(QMessageBox.Information)
+            box.setIcon(QMessageBox.Icon.Information)
             box.setText(
                 f"Detected {udev.name} ({udev.vid:04X}:{udev.pid:04X}) via {udev.transport}."
             )
@@ -376,8 +379,8 @@ class SettingsDialog(QDialog):
                 "An exact compatible RGB plugin is available for this keyboard.\n"
                 "Click 'Download Plugin' to install it."
             )
-            dl_btn = box.addButton("Download Plugin", QMessageBox.AcceptRole)
-            box.addButton("Later", QMessageBox.RejectRole)
+            dl_btn = box.addButton("Download Plugin", QMessageBox.ButtonRole.AcceptRole)
+            box.addButton("Later", QMessageBox.ButtonRole.RejectRole)
             box.exec()
             if box.clickedButton() == dl_btn:
                 ok, msg = download_plugin_for_device(udev.vid, udev.pid, udev.name)
@@ -468,11 +471,11 @@ class SettingsDialog(QDialog):
         QMessageBox.information(self, "Diagnostics Copied", "Hardware diagnostics copied to clipboard.")
 
     def _on_device_item_toggled(self, item: QListWidgetItem) -> None:
-        dev_name = item.data(Qt.UserRole)
+        dev_name = item.data(Qt.ItemDataRole.UserRole)
         if not dev_name:
             return
         disabled = set(self.cfg.disabled_devices)
-        if item.checkState() == Qt.Checked:
+        if item.checkState() == Qt.CheckState.Checked:
             disabled.discard(dev_name)
         else:
             disabled.add(dev_name)
@@ -500,8 +503,10 @@ class SettingsDialog(QDialog):
     def _on_screen_power_toggled(self, checked: bool) -> None:
         self.cfg.follow_screen_power = checked
         save_config(self.cfg)
-        if not checked and self.parent() is not None and hasattr(self.parent(), "ensure_screen_sync_active"):
-            self.parent().ensure_screen_sync_active()
+        if not checked:
+            sync_fn = getattr(self.parent(), "ensure_screen_sync_active", None)
+            if callable(sync_fn):
+                sync_fn()
 
     def _on_fps_combo_changed(self) -> None:
         fps = self.fps_combo.currentData()
@@ -589,10 +594,12 @@ class SettingsDialog(QDialog):
         if self._downloaded_update_path is not None and self._downloaded_update_path.exists():
             launch_update_installer(self._downloaded_update_path)
             p = self.parent()
-            if p is not None and hasattr(p, "force_quit"):
-                p.force_quit()
-            if p is not None and getattr(p, "_on_exit_requested", None):
-                p._on_exit_requested()
+            force_quit = getattr(p, "force_quit", None)
+            if callable(force_quit):
+                force_quit()
+            exit_cb = getattr(p, "_on_exit_requested", None)
+            if callable(exit_cb):
+                exit_cb()
             else:
                 app = QApplication.instance()
                 if app is not None:

@@ -55,7 +55,7 @@ class KeyboardWidget(QWidget):
         self._cached_size: tuple[int, int] = (0, 0)
         self._per_key_editable: bool = False
         self._layout_id: str = "75%"
-        self._key_font = QFont("Segoe UI", 8, QFont.Bold)
+        self._key_font = QFont("Segoe UI", 8, QFont.Weight.Bold)
 
     @property
     def layout_id(self) -> str:
@@ -67,12 +67,12 @@ class KeyboardWidget(QWidget):
         self._layout_id = layout_id
         self._cached_size = (0, 0)
         pt = 7 if layout_id in ("96%", "100%") else 8
-        self._key_font = QFont("Segoe UI", pt, QFont.Bold)
+        self._key_font = QFont("Segoe UI", pt, QFont.Weight.Bold)
         self.update()
 
     def set_editable(self, editable: bool) -> None:
         self._per_key_editable = editable
-        self.setCursor(Qt.PointingHandCursor if editable else Qt.ArrowCursor)
+        self.setCursor(Qt.CursorShape.PointingHandCursor if editable else Qt.CursorShape.ArrowCursor)
 
     def update_colors(
         self,
@@ -121,7 +121,7 @@ class KeyboardWidget(QWidget):
                 x += slot_w
 
     def mousePressEvent(self, event) -> None:
-        if not self._per_key_editable or event.button() != Qt.LeftButton:
+        if not self._per_key_editable or event.button() != Qt.MouseButton.LeftButton:
             return
         pos = event.position()
         for key_name, rect in self._key_rects:
@@ -131,7 +131,7 @@ class KeyboardWidget(QWidget):
 
     def paintEvent(self, event) -> None:
         painter = QPainter(self)
-        painter.setRenderHint(QPainter.Antialiasing)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
 
         w = self.width()
         h = self.height()
@@ -183,4 +183,4 @@ class KeyboardWidget(QWidget):
 
             painter.setPen(QColor(235, 242, 252, text_alpha))
             label = _KEY_DISPLAY_LABELS.get(key_name, key_name if len(key_name) <= 5 else key_name[:4])
-            painter.drawText(rect, Qt.AlignCenter, label)
+            painter.drawText(rect, Qt.AlignmentFlag.AlignCenter, label)
