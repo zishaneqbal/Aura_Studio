@@ -14,13 +14,10 @@ ASUS TUF Gaming A15 (FA506IH/II/IU, GTX 1650) exposes keyboard lighting via:
 3. USB HID fallback (VID 0x0B05) for Aura-compatible HID keyboards.
 """
 
-from __future__ import annotations
-
 import ctypes
 import ctypes.wintypes as wintypes
 import struct
 import sys
-from typing import Optional, Tuple
 
 # ASUS ACPI Method & Device IDs
 METHOD_DEVS = 0x53564544  # "DEVS"
@@ -79,14 +76,12 @@ ASUS_SPEED_VALUES = (0xE1, 0xEB, 0xF5)  # Slow, Medium, Fast
 ASUS_VID = 0x0B05
 ASUS_AURA_PIDS = {0x1866, 0x1869, 0x1854, 0x19B6, 0x1A30}
 
-
 def is_admin() -> bool:
     """Return True if the current process has Windows Administrator privileges."""
     try:
         return bool(ctypes.windll.shell32.IsUserAnAdmin())
     except Exception:
         return False
-
 
 def relaunch_as_admin() -> bool:
     """Request UAC elevation to relaunch the application as Administrator."""
@@ -104,7 +99,6 @@ def relaunch_as_admin() -> bool:
     except Exception:
         return False
 
-
 def pack_tuf_rgb_args(
     r: int,
     g: int,
@@ -112,7 +106,7 @@ def pack_tuf_rgb_args(
     mode: int = 0,
     speed_idx: int = 1,
     save: bool = False,
-) -> Tuple[int, int]:
+) -> tuple[int, int]:
     """Pack TUF_KB (0x00100056) DEVS arguments (arg1, arg2)."""
     cmd = 0xB4 if save else 0xB3
     speed = ASUS_SPEED_VALUES[max(0, min(2, speed_idx))]
@@ -125,14 +119,13 @@ def pack_tuf_rgb_args(
     arg2 = b | (speed << 8)
     return arg1, arg2
 
-
 class AsusAcpiBackend:
     """Communicates with ASUS TUF A15 keyboard backlight hardware."""
 
     def __init__(self) -> None:
         self.backend_name: str = "Preview Only"
         self.connected: bool = False
-        self._handle: Optional[int] = None
+        self._handle: int | None = None
         self._wmi_wmnb = None
         self._hid_dev = None
         self._last_error: str = ""
@@ -249,7 +242,7 @@ class AsusAcpiBackend:
             self._last_error = f"IOCTL DEVS failed: {exc}"
             return False
 
-    def _ioctl_dsts(self, dev_id: int) -> Optional[int]:
+    def _ioctl_dsts(self, dev_id: int) -> int | None:
         if not self._handle or _kernel32 is None:
             return None
         try:
@@ -303,9 +296,9 @@ class AsusAcpiBackend:
             self._last_error = f"HID send failed: {exc}"
             return False
 
-    def get_brightness(self) -> Optional[int]:
+    def get_brightness(self) -> int | None:
         """Read current keyboard backlight brightness (0..3) from ASUS hardware."""
-        val: Optional[int] = None
+        val: int | None = None
         if self._handle:
             val = self._ioctl_dsts(DEV_TUF_KB_BRIGHTNESS)
         elif self._wmi_wmnb:

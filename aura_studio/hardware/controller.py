@@ -1,21 +1,16 @@
 """Unified RGB Controller coordinating built-in laptop hardware and direct HID external keyboards."""
 
-from __future__ import annotations
-
 import threading
-from typing import Dict, List, Optional, Set, Tuple
 
 from aura_studio.config import BRIGHTNESS_SCALES
 from .direct_hid import DirectHidDevice, DirectHidManager, list_all_input_keyboards
 from .universal_laptop import UniversalLaptopBackend
 
-RGB = Tuple[int, int, int]
+RGB = tuple[int, int, int]
 
-
-def list_usb_hid_keyboards() -> List[str]:
+def list_usb_hid_keyboards() -> list[str]:
     """Return a deduplicated list of connected keyboard names with transport (USB/2.4GHz/Bluetooth)."""
     return [f"{name} ({transport})" for name, transport in list_all_input_keyboards()]
-
 
 class RGBController:
     """Thread-safe controller for built-in laptop backlights + direct HID external keyboards."""
@@ -25,18 +20,18 @@ class RGBController:
         self.asus = UniversalLaptopBackend()
         self.direct_hid = DirectHidManager()
         self.device_target: str = "all"  # "all" | "builtin" | "external"
-        self.disabled_devices: Set[str] = set()
+        self.disabled_devices: set[str] = set()
 
-        self._last_zone_color: Optional[RGB] = None
-        self._last_mode: Optional[str] = None
-        self._last_hw_brightness: Optional[int] = None
-        self._last_builtin_poll_brightness: Optional[int] = None
-        self._last_ext_poll_brightness: Optional[int] = None
+        self._last_zone_color: RGB | None = None
+        self._last_mode: str | None = None
+        self._last_hw_brightness: int | None = None
+        self._last_builtin_poll_brightness: int | None = None
+        self._last_ext_poll_brightness: int | None = None
         self.direct_hid.scan()
 
         # Non-blocking latest-frame-wins background worker for hardware I/O
         self._frame_cond = threading.Condition()
-        self._pending_frame: Optional[tuple] = None
+        self._pending_frame: tuple | None = None
         self._worker_running = True
         self._worker = threading.Thread(target=self._hw_worker_loop, name="RGBHardwareIO", daemon=True)
         self._worker.start()
@@ -47,11 +42,11 @@ class RGBController:
                 self.device_target = target
                 self._last_zone_color = None
 
-    def set_disabled_devices(self, disabled: List[str]) -> None:
+    def set_disabled_devices(self, disabled: list[str]) -> None:
         with self._lock:
             self.disabled_devices = set(disabled)
 
-    def get_direct_hid_devices(self) -> List[DirectHidDevice]:
+    def get_direct_hid_devices(self) -> list[DirectHidDevice]:
         with self._lock:
             return list(self.direct_hid.devices)
 
@@ -59,7 +54,7 @@ class RGBController:
         with self._lock:
             return list(self.direct_hid.unsupported_keyboards)
 
-    def scan_direct_hid(self) -> List[DirectHidDevice]:
+    def scan_direct_hid(self) -> list[DirectHidDevice]:
         # Scan HID devices without holding self._lock so UI/worker never stalls
         new_mgr = DirectHidManager()
         new_mgr.scan()
@@ -82,11 +77,11 @@ class RGBController:
             parts.append("External: None")
         return "  •  ".join(parts)
 
-    def get_hardware_brightness(self) -> Optional[int]:
+    def get_hardware_brightness(self) -> int | None:
         """Query hardware brightness (0..3) from built-in laptop or external keyboard, returning whichever changed."""
         with self._lock:
-            builtin_lvl: Optional[int] = None
-            ext_lvl: Optional[int] = None
+            builtin_lvl: int | None = None
+            ext_lvl: int | None = None
 
             if self.device_target in ("all", "builtin") and self.asus.connected:
                 builtin_lvl = self.asus.get_brightness()
@@ -135,8 +130,8 @@ class RGBController:
     def apply_frame(
         self,
         zone_color: RGB,
-        per_key_colors: Optional[List[RGB]] = None,
-        per_key_map: Optional[Dict[str, RGB]] = None,
+        per_key_colors: list[RGB] | None = None,
+        per_key_map: dict[str, RGB] | None = None,
         brightness: int = 3,
         min_delta: int = 2,
     ) -> None:
@@ -201,8 +196,8 @@ class RGBController:
     def submit_frame(
         self,
         zone_color: RGB,
-        per_key_colors: Optional[List[RGB]] = None,
-        per_key_map: Optional[Dict[str, RGB]] = None,
+        per_key_colors: list[RGB] | None = None,
+        per_key_map: dict[str, RGB] | None = None,
         brightness: int = 3,
     ) -> None:
         """Queue the latest RGB frame for async hardware output (never blocks UI thread)."""

@@ -1,21 +1,16 @@
 """Keyboard size & structure presets (60%, 65%, 75%, TKL, 96%, 100%) for preview and effect mapping."""
 
-from __future__ import annotations
-
 from dataclasses import dataclass
-from typing import Dict, List
-
 
 @dataclass(frozen=True)
 class KeyboardLayoutSpec:
     layout_id: str
     display_name: str
-    rows: List[List[str]]
-    width_overrides: Dict[str, float]
-
+    rows: list[list[str]]
+    width_overrides: dict[str, float]
 
 # Default ANSI unit widths shared across layouts
-BASE_KEY_WIDTHS: Dict[str, float] = {
+BASE_KEY_WIDTHS: dict[str, float] = {
     "BACKSPACE": 2.0,
     "TAB": 1.5,
     "\\": 1.5,
@@ -34,12 +29,10 @@ BASE_KEY_WIDTHS: Dict[str, float] = {
     "NP0": 2.0,
 }
 
-
 def is_gap_token(key: str) -> bool:
     return key.startswith("__GAP_") and key.endswith("__")
 
-
-def key_unit_width(key: str, overrides: Dict[str, float] | None = None) -> float:
+def key_unit_width(key: str, overrides: dict[str, float] | None = None) -> float:
     if is_gap_token(key):
         try:
             return float(key[6:-2])
@@ -49,8 +42,7 @@ def key_unit_width(key: str, overrides: Dict[str, float] | None = None) -> float
         return overrides[key]
     return BASE_KEY_WIDTHS.get(key, 1.0)
 
-
-KEYBOARD_LAYOUTS: Dict[str, KeyboardLayoutSpec] = {
+KEYBOARD_LAYOUTS: dict[str, KeyboardLayoutSpec] = {
     "60%": KeyboardLayoutSpec(
         layout_id="60%",
         display_name="60% Mini (61-Key)",

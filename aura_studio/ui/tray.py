@@ -1,25 +1,21 @@
 """System Tray integration for Aura Studio."""
 
-from __future__ import annotations
-
-from typing import Callable, List
+from collections.abc import Callable
 
 from PySide6.QtGui import QAction, QColor, QIcon
 from PySide6.QtWidgets import QMenu, QSystemTrayIcon
 
 from .theme import create_aura_logo_icon
 
-
 def create_tray_icon_pixmap(color: QColor = QColor("#00D2FF")) -> QIcon:
     return create_aura_logo_icon(32)
-
 
 class AuraTrayIcon(QSystemTrayIcon):
     """System tray icon with quick profile, brightness, and exit controls."""
 
     def __init__(
         self,
-        profiles: List[str],
+        profiles: list[str],
         on_show: Callable[[], None],
         on_select_profile: Callable[[str], None],
         on_set_brightness: Callable[[int], None],
@@ -43,7 +39,7 @@ class AuraTrayIcon(QSystemTrayIcon):
         if reason in (QSystemTrayIcon.Trigger, QSystemTrayIcon.DoubleClick):
             self._on_show()
 
-    def rebuild_menu(self, profiles: List[str]) -> None:
+    def rebuild_menu(self, profiles: list[str]) -> None:
         self._menu.clear()
 
         show_act = QAction("Open Aura Studio", self._menu)

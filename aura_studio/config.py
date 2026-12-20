@@ -1,16 +1,13 @@
 """Configuration, profiles, and Windows startup persistence for Aura Studio."""
 
-from __future__ import annotations
-
 import json
 import os
 import sys
 import winreg
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Dict, List, Tuple
 
-RGB = Tuple[int, int, int]
+RGB = tuple[int, int, int]
 
 APP_NAME = "Aura Studio"
 APPDATA_DIR = Path(os.environ.get("APPDATA", Path.home())) / "AuraStudio"
@@ -32,7 +29,7 @@ DEFAULT_MODES = [
     "Keystroke Reactive",
 ]
 
-MODE_STYLE_OPTIONS: Dict[str, Tuple[str, ...]] = {
+MODE_STYLE_OPTIONS: dict[str, tuple[str, ...]] = {
     "Static": ("Solid Zone", "Dual Split (L/R)", "Gradient Sweep", "Per-Key Paint"),
     "Breathing": ("Smooth Sine", "Dual Alternate", "Heartbeat", "Center Pulse"),
     "Color Cycle": ("Global Sync", "Slow Drift Wave", "Neon Step"),
@@ -53,7 +50,7 @@ MODE_STYLE_OPTIONS: Dict[str, Tuple[str, ...]] = {
     "Keystroke Reactive": ("Single Key Fade", "Horizontal Wave", "Ripple Burst", "Ambient Flash"),
 }
 
-RELEASE_NOTES: Dict[str, List[str]] = {
+RELEASE_NOTES: dict[str, list[str]] = {
     "2.3.6": [
         "Automatic Background Updates: New updates download quietly in the background, and the Settings icon turns green when a new update is ready to be installed.",
         "Accurate CPU Load & Live Meter: System Health mode now reads your CPU usage reliably and displays a live progress meter across your keyboard.",
@@ -114,7 +111,7 @@ RELEASE_NOTES: Dict[str, List[str]] = {
     ],
 }
 
-MUSIC_PALETTES: Dict[str, List[RGB]] = {
+MUSIC_PALETTES: dict[str, list[RGB]] = {
     "Rainbow": [(255, 0, 85), (255, 165, 0), (0, 230, 118), (0, 212, 255), (124, 92, 255)],
     "Cool": [(0, 212, 255), (56, 189, 248), (99, 102, 241), (168, 85, 247)],
     "Bright": [(255, 235, 59), (0, 245, 212), (255, 64, 129)],
@@ -126,17 +123,15 @@ MUSIC_PALETTES: Dict[str, List[RGB]] = {
     "Fire": [(255, 20, 0), (255, 110, 0), (255, 220, 60)],
 }
 
-
 BRIGHTNESS_LABELS = ("Off", "Low", "Mid", "Full")
 BRIGHTNESS_SCALES = (0.0, 0.35, 0.68, 1.0)
-
 
 @dataclass
 class Profile:
     name: str = "Default"
     mode: str = "Music Rhythm"
-    color: List[int] = field(default_factory=lambda: [0, 212, 255])
-    secondary_color: List[int] = field(default_factory=lambda: [168, 85, 247])
+    color: list[int] = field(default_factory=lambda: [0, 212, 255])
+    secondary_color: list[int] = field(default_factory=lambda: [168, 85, 247])
     brightness: int = 3  # 0=Off, 1=Low, 2=Mid, 3=Full
     speed: int = 60        # 1..100 %
     music_style: str = "Spectrum"  # Spectrum | Bass Pulse | Beat Flash
@@ -145,8 +140,8 @@ class Profile:
     ambilight_smoothing: float = 0.25
     health_source: str = "GPU Temp"  # GPU Temp | CPU Load | Battery
     reactive_decay_ms: int = 350
-    per_key_colors: Dict[str, List[int]] = field(default_factory=dict)
-    mode_styles: Dict[str, str] = field(default_factory=dict)
+    per_key_colors: dict[str, list[int]] = field(default_factory=dict)
+    mode_styles: dict[str, str] = field(default_factory=dict)
 
     def get_mode_style(self, mode: str | None = None) -> str:
         m = mode or self.mode
@@ -167,8 +162,7 @@ class Profile:
             self.health_source = style
         self.mode_styles[mode] = style
 
-
-def _default_profiles() -> Dict[str, Profile]:
+def _default_profiles() -> dict[str, Profile]:
     return {
         "Default": Profile(
             name="Default",
@@ -221,7 +215,6 @@ def _default_profiles() -> Dict[str, Profile]:
         ),
     }
 
-
 @dataclass
 class AppConfig:
     schema_version: int = 4
@@ -233,10 +226,9 @@ class AppConfig:
     follow_screen_power: bool = True
     device_target: str = "all"  # all | builtin | external
     preview_layout: str = "Auto"  # Auto | 60% | 65% | 75% | TKL | 96% | 100%
-    disabled_devices: List[str] = field(default_factory=list)
+    disabled_devices: list[str] = field(default_factory=list)
     fps_limit: int = 30
-    profiles: Dict[str, Profile] = field(default_factory=_default_profiles)
-
+    profiles: dict[str, Profile] = field(default_factory=_default_profiles)
 
 def _get_config_path() -> Path:
     """Return writable config path (%APPDATA%/AuraStudio/config.json or local fallback)."""
@@ -245,7 +237,6 @@ def _get_config_path() -> Path:
         return CONFIG_PATH
     except OSError:
         return Path(__file__).resolve().parent.parent / "config.json"
-
 
 def _migrate_profile_v1_to_v2(p: Profile) -> None:
     """Normalize brightness to 0..3 [Off, Low, Mid, Full] and speed to 1..100."""
@@ -267,7 +258,6 @@ def _migrate_profile_v1_to_v2(p: Profile) -> None:
     else:
         p.speed = max(1, min(100, int(p.speed)))
 
-
 def load_config() -> AppConfig:
     """Load configuration from %APPDATA%/AuraStudio/config.json (with legacy fallback)."""
     path = _get_config_path()
@@ -287,7 +277,7 @@ def load_config() -> AppConfig:
     try:
         raw = json.loads(path.read_text(encoding="utf-8"))
         schema_ver = int(raw.get("schema_version", 1))
-        profiles: Dict[str, Profile] = {}
+        profiles: dict[str, Profile] = {}
         for pname, pdata in raw.get("profiles", {}).items():
             prof = Profile(**{
                 k: v for k, v in pdata.items() if k in Profile.__dataclass_fields__
@@ -336,7 +326,6 @@ def load_config() -> AppConfig:
     except Exception:
         return AppConfig()
 
-
 def save_config(cfg: AppConfig) -> None:
     """Persist configuration to disk."""
     try:
@@ -345,7 +334,6 @@ def save_config(cfg: AppConfig) -> None:
         path.write_text(json.dumps(data, indent=2), encoding="utf-8")
     except OSError:
         pass
-
 
 def set_windows_autostart(enabled: bool, start_minimized: bool = True) -> bool:
     """Register or unregister Aura Studio in Windows Startup (HKCU)."""

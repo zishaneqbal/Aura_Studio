@@ -1,7 +1,5 @@
 """Modern Liquid Glass main dashboard window for Aura Studio."""
 
-from __future__ import annotations
-
 import ctypes
 import ctypes.wintypes as wintypes
 import math
@@ -10,7 +8,7 @@ import sys
 import threading
 import time
 from pathlib import Path
-from typing import Callable, Dict, List, Optional, Tuple
+from collections.abc import Callable
 
 import psutil
 
@@ -92,8 +90,7 @@ MODE_COLOR_LABELS = {
     "System Health": ("Cool / Low", "Hot / High"),
 }
 
-
-def _color_dot_icon(rgb: List[int], size: int = 10) -> QIcon:
+def _color_dot_icon(rgb: list[int], size: int = 10) -> QIcon:
     pm = QPixmap(size, size)
     pm.fill(QColor(0, 0, 0, 0))
     p = QPainter(pm)
@@ -104,19 +101,18 @@ def _color_dot_icon(rgb: List[int], size: int = 10) -> QIcon:
     p.end()
     return QIcon(pm)
 
-
 class LiquidBackdrop(QWidget):
     """Lightweight animated liquid aurora backdrop using a low-res offscreen buffer."""
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
-        self._accent: Tuple[int, int, int] = (0, 212, 255)
+        self._accent: tuple[int, int, int] = (0, 212, 255)
         self._brightness: float = 1.0
         self._t0 = time.monotonic()
         self._last_render = 0.0
-        self._cache: Optional[QPixmap] = None
+        self._cache: QPixmap | None = None
 
-    def set_accent(self, rgb: Tuple[int, int, int], brightness: float = 1.0) -> None:
+    def set_accent(self, rgb: tuple[int, int, int], brightness: float = 1.0) -> None:
         self._accent = rgb
         self._brightness = max(0.0, min(1.0, float(brightness)))
 
@@ -173,7 +169,6 @@ class LiquidBackdrop(QWidget):
         painter.setRenderHint(QPainter.SmoothPixmapTransform)
         painter.drawPixmap(self.rect(), self._cache)
 
-
 class LiquidComboBox(QComboBox):
     """Liquid-glass QComboBox that ignores Spacebar/single-key pops and supports Alt+Letter jumps."""
 
@@ -227,7 +222,6 @@ class LiquidComboBox(QComboBox):
             return
         super().keyPressEvent(event)
 
-
 class MainWindow(QMainWindow):
     """Primary UI for Aura Studio - Universal RGB & Lighting Controller."""
 
@@ -241,8 +235,8 @@ class MainWindow(QMainWindow):
         config: AppConfig,
         controller: RGBController,
         engine: EffectEngine,
-        on_profiles_changed: Optional[Callable[[List[str]], None]] = None,
-        on_exit_requested: Optional[Callable[[], None]] = None,
+        on_profiles_changed: Callable[[list[str]], None] | None = None,
+        on_exit_requested: Callable[[], None] | None = None,
     ) -> None:
         super().__init__()
         try:
@@ -263,11 +257,11 @@ class MainWindow(QMainWindow):
         self.setStyleSheet(get_aura_qss())
         self._win32_icon_applied = False
 
-        self._mode_buttons: Dict[str, QPushButton] = {}
-        self._audio_bars: List[QProgressBar] = []
-        self._palette_swatches: List[QLabel] = []
+        self._mode_buttons: dict[str, QPushButton] = {}
+        self._audio_bars: list[QProgressBar] = []
+        self._palette_swatches: list[QLabel] = []
         self._discovering_hw = False
-        self._last_usb_kbs: List[str] = []
+        self._last_usb_kbs: list[str] = []
         self._last_direct_count: int = -1
         self._last_backdrop_tick: float = 0.0
         self._last_power_check: float = 0.0
@@ -275,15 +269,15 @@ class MainWindow(QMainWindow):
         self._screen_on: bool = True
         self._power_notify_handle = None
         self._has_missing_plugin: bool = False
-        self._detected_layout: Optional[DetectedKeyboardLayout] = None
+        self._detected_layout: DetectedKeyboardLayout | None = None
         self._last_ui_brightness_ts: float = 0.0
         self._last_hid_bright_event_ts: float = 0.0
-        self._hid_preparsed_cache: Dict[int, bytes] = {}
+        self._hid_preparsed_cache: dict[int, bytes] = {}
         self._last_device_snapshot: tuple = ()
         self._hw_poll_cycle: int = 0
         self._force_hw_rescan: bool = False
-        self._available_update: Optional[UpdateCheckResult] = None
-        self._downloaded_update_path: Optional[Path] = None
+        self._available_update: UpdateCheckResult | None = None
+        self._downloaded_update_path: Path | None = None
         self._downloading_update: bool = False
         self._update_download_pct: int = 0
         self._last_swatch_palette: tuple = ()
@@ -847,7 +841,7 @@ class MainWindow(QMainWindow):
         self.reactive_val_lbl.setText(f"{p.reactive_decay_ms}ms")
 
     @staticmethod
-    def _update_color_button(btn: QPushButton, rgb: List[int], label: str) -> None:
+    def _update_color_button(btn: QPushButton, rgb: list[int], label: str) -> None:
         hx = f"#{rgb[0]:02X}{rgb[1]:02X}{rgb[2]:02X}"
         luma = 0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2]
         fg = "#080A10" if luma > 150 else "#FFFFFF"
@@ -1279,7 +1273,7 @@ class MainWindow(QMainWindow):
         self._rebuild_profile_combo()
         self._load_profile_into_ui(self.active_profile)
 
-    def _apply_preset_color(self, rgb: List[int]) -> None:
+    def _apply_preset_color(self, rgb: list[int]) -> None:
         self.active_profile.color = list(rgb)
         pri_lbl, _ = MODE_COLOR_LABELS.get(self.active_profile.mode, ("Primary", "Secondary"))
         self._update_color_button(self.primary_btn, rgb, pri_lbl)

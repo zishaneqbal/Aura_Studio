@@ -11,17 +11,14 @@ requiring third-party software (no OpenRGB required):
    Redragon/Royal Kludge/Ajazz/Akko/Sonix/EVision (0x0C45/0x258A/0x320F/0x3151/0x3434/0x1EA7/0x248A)
 """
 
-from __future__ import annotations
-
 import colorsys
 import struct
 import time
 from dataclasses import dataclass, field
-from typing import Dict, List, Optional, Set, Tuple
 
 from .plugin_manager import HardwarePluginSpec, UnsupportedDevice, load_installed_plugins
 
-RGB = Tuple[int, int, int]
+RGB = tuple[int, int, int]
 
 ASUS_VID = 0x0B05
 RAZER_VID = 0x1532
@@ -33,7 +30,7 @@ SINOWEALTH_VID = 0x258A
 HYDRA10_PID = 0x010C
 
 # Portronics / BY Tech Hydra 10 (68-Key SinoWealth 0x258A:0x010C) LED index map
-HYDRA10_KEY_LEDS: List[Tuple[str, int]] = [
+HYDRA10_KEY_LEDS: list[tuple[str, int]] = [
     # Row 0 (15 keys)
     ("ESC", 1), ("1", 7), ("2", 13), ("3", 19), ("4", 25), ("5", 31), ("6", 37), ("7", 43),
     ("8", 49), ("9", 55), ("0", 61), ("-", 67), ("=", 73), ("BACKSPACE", 79), ("HOME", 91),
@@ -63,7 +60,6 @@ VIA_CMD_LIGHTING_GET_VALUE = 0x08
 VIA_RGBLIGHT_BRIGHTNESS = 0x80
 VIA_RGBLIGHT_COLOR = 0x83
 
-
 @dataclass
 class DirectHidDevice:
     path: bytes
@@ -73,11 +69,10 @@ class DirectHidDevice:
     vendor_id: int
     product_id: int
     led_count: int = 104
-    plugin_spec: Optional[HardwarePluginSpec] = None
+    plugin_spec: HardwarePluginSpec | None = None
     _handle: object = None
-    _handles: List[object] = field(default_factory=list)
+    _handles: list[object] = field(default_factory=list)
     _last_send_time: float = 0.0
-
 
 def detect_transport(info: dict) -> str:
     """Infer connection type (USB, 2.4GHz, or Bluetooth) from HID device info."""
@@ -92,11 +87,10 @@ def detect_transport(info: dict) -> str:
         return "2.4GHz"
     return "USB"
 
-
-def list_all_input_keyboards() -> List[Tuple[str, str]]:
+def list_all_input_keyboards() -> list[tuple[str, str]]:
     """Return deduplicated list of (display_name, transport) for all connected keyboards (USB, 2.4GHz, BT)."""
-    found: List[Tuple[str, str]] = []
-    seen: Set[Tuple[str, str]] = set()
+    found: list[tuple[str, str]] = []
+    seen: set[tuple[str, str]] = set()
     try:
         import hid  # type: ignore
 
@@ -122,11 +116,9 @@ def list_all_input_keyboards() -> List[Tuple[str, str]]:
         pass
     return found
 
-
-def _rgb_to_qmk_hs_v(r: int, g: int, b: int) -> Tuple[int, int, int]:
+def _rgb_to_qmk_hs_v(r: int, g: int, b: int) -> tuple[int, int, int]:
     h, s, v = colorsys.rgb_to_hsv(r / 255.0, g / 255.0, b / 255.0)
     return int(h * 255) & 0xFF, int(s * 255) & 0xFF, int(v * 255) & 0xFF
-
 
 def _razer_crc(pkt: bytearray) -> int:
     crc = 0
@@ -134,8 +126,7 @@ def _razer_crc(pkt: bytearray) -> int:
         crc ^= pkt[i]
     return crc & 0xFF
 
-
-def build_hydra10_packet(zone_color: RGB, per_key_map: Optional[Dict[str, RGB]] = None) -> bytes:
+def build_hydra10_packet(zone_color: RGB, per_key_map: dict[str, RGB] | None = None) -> bytes:
     """Build the 520-byte SinoWealth 0x06 Feature Report for Portronics / BY Tech Hydra 10."""
     rgb_data = bytearray(96 * 3)
     for key_name, led_idx in HYDRA10_KEY_LEDS:
@@ -151,15 +142,14 @@ def build_hydra10_packet(zone_color: RGB, per_key_map: Optional[Dict[str, RGB]] 
         pkt.extend(b"\x00" * (520 - len(pkt)))
     return bytes(pkt[:520])
 
-
 class DirectHidManager:
     """Discovers and drives external RGB keyboards directly via USB, 2.4GHz, or Bluetooth HID."""
 
     def __init__(self) -> None:
-        self.devices: List[DirectHidDevice] = []
-        self.unsupported_keyboards: List[UnsupportedDevice] = []
+        self.devices: list[DirectHidDevice] = []
+        self.unsupported_keyboards: list[UnsupportedDevice] = []
 
-    def scan(self) -> List[DirectHidDevice]:
+    def scan(self) -> list[DirectHidDevice]:
         """Enumerate and open supported direct RGB HID interfaces across USB, 2.4GHz, and Bluetooth."""
         self.close()
         self.unsupported_keyboards = []
@@ -169,9 +159,9 @@ class DirectHidManager:
             return self.devices
 
         installed_plugins = load_installed_plugins()
-        dev_by_key: Dict[Tuple[int, int, str], DirectHidDevice] = {}
-        supported_vid_pids: Set[Tuple[int, int]] = set()
-        seen_input_kbs: Dict[Tuple[int, int], UnsupportedDevice] = {}
+        dev_by_key: dict[tuple[int, int, str], DirectHidDevice] = {}
+        supported_vid_pids: set[tuple[int, int]] = set()
+        seen_input_kbs: dict[tuple[int, int], UnsupportedDevice] = {}
 
         try:
             all_devs = hid.enumerate()
@@ -199,8 +189,8 @@ class DirectHidManager:
                     vid=vid, pid=pid, name=name, transport=transport
                 )
 
-            plugin_spec: Optional[HardwarePluginSpec] = installed_plugins.get((vid, pid))
-            protocol: Optional[str] = None
+            plugin_spec: HardwarePluginSpec | None = installed_plugins.get((vid, pid))
+            protocol: str | None = None
             if plugin_spec and up == plugin_spec.usage_page:
                 protocol = "Plugin HID"
             elif up == 0x59:
@@ -281,9 +271,9 @@ class DirectHidManager:
     def send_frame(
         self,
         zone_color: RGB,
-        per_key_colors: Optional[List[RGB]] = None,
-        per_key_map: Optional[Dict[str, RGB]] = None,
-        disabled_names: Optional[Set[str]] = None,
+        per_key_colors: list[RGB] | None = None,
+        per_key_map: dict[str, RGB] | None = None,
+        disabled_names: set[str] | None = None,
     ) -> None:
         """Push RGB frame to all active direct HID devices."""
         disabled = disabled_names or set()
@@ -349,7 +339,7 @@ class DirectHidManager:
     def _send_hydra10(
         dev: DirectHidDevice,
         zone_color: RGB,
-        per_key_map: Optional[Dict[str, RGB]],
+        per_key_map: dict[str, RGB] | None,
     ) -> None:
         now = time.monotonic()
         if (now - dev._last_send_time) < 0.028:  # Cap at ~35 Hz so 8051 MCU never saturates/freezes
@@ -371,7 +361,7 @@ class DirectHidManager:
 
     @staticmethod
     def _send_lamparray(
-        dev: DirectHidDevice, zone_color: RGB, per_key_colors: Optional[List[RGB]]
+        dev: DirectHidDevice, zone_color: RGB, per_key_colors: list[RGB] | None
     ) -> None:
         if not per_key_colors:
             pkt = bytearray(9)
@@ -422,7 +412,7 @@ class DirectHidManager:
         pkt_color[4] = s
         dev._handle.write(bytes(pkt_color))
 
-    def get_brightness(self, disabled: Optional[Set[str]] = None) -> Optional[int]:
+    def get_brightness(self, disabled: set[str] | None = None) -> int | None:
         """Query brightness (0..3) from an active external keyboard if its protocol supports readback."""
         disabled = disabled or set()
         now = time.monotonic()

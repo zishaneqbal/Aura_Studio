@@ -1,12 +1,10 @@
 """Settings & Devices dialog for Aura Studio."""
 
-from __future__ import annotations
-
 import os
 import threading
 import webbrowser
 from pathlib import Path
-from typing import Callable, Optional
+from collections.abc import Callable
 
 from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtWidgets import (
@@ -43,7 +41,6 @@ from aura_studio.updater import (
 
 from .theme import apply_expo_reveal, create_aura_logo_icon, get_aura_qss
 
-
 class SettingsDialog(QDialog):
     """Modal dialog for Devices, Hardware Plugins, and App Settings."""
 
@@ -55,10 +52,10 @@ class SettingsDialog(QDialog):
         self,
         config: AppConfig,
         controller: RGBController,
-        on_status_changed: Optional[Callable[[], None]] = None,
-        on_fps_changed: Optional[Callable[[int], None]] = None,
-        cached_update: Optional[UpdateCheckResult] = None,
-        downloaded_update_path: Optional[Path] = None,
+        on_status_changed: Callable[[], None] | None = None,
+        on_fps_changed: Callable[[int], None] | None = None,
+        cached_update: UpdateCheckResult | None = None,
+        downloaded_update_path: Path | None = None,
         downloading_update: bool = False,
         download_pct: int = 0,
         prompt_unsupported: bool = False,
@@ -69,8 +66,8 @@ class SettingsDialog(QDialog):
         self.controller = controller
         self._on_status_changed = on_status_changed
         self._on_fps_changed = on_fps_changed
-        self._pending_update: Optional[UpdateCheckResult] = None
-        self._downloaded_update_path: Optional[Path] = (
+        self._pending_update: UpdateCheckResult | None = None
+        self._downloaded_update_path: Path | None = (
             downloaded_update_path if (downloaded_update_path and downloaded_update_path.exists()) else None
         )
         self._downloading_update: bool = bool(downloading_update)

@@ -1,7 +1,5 @@
 """GitHub Release update checker, downloader, and installer launcher for Aura Studio."""
 
-from __future__ import annotations
-
 import json
 import re
 import subprocess
@@ -9,10 +7,9 @@ import tempfile
 import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable, Optional, Tuple
+from collections.abc import Callable
 
 GITHUB_LATEST_RELEASE_API = "https://api.github.com/repos/zishaneqbal/Aura_Studio/releases/latest"
-
 
 @dataclass(frozen=True)
 class UpdateCheckResult:
@@ -23,11 +20,9 @@ class UpdateCheckResult:
     size_bytes: int = 0
     error: str = ""
 
-
-def parse_version_tuple(version_str: str) -> Tuple[int, ...]:
+def parse_version_tuple(version_str: str) -> tuple[int, ...]:
     nums = [int(x) for x in re.findall(r"\d+", version_str or "")]
     return tuple(nums) if nums else (0,)
-
 
 def check_for_updates(current_version: str, timeout: float = 8.0) -> UpdateCheckResult:
     """Query GitHub Releases for a newer Aura Studio version."""
@@ -78,11 +73,10 @@ def check_for_updates(current_version: str, timeout: float = 8.0) -> UpdateCheck
         error="" if (not is_newer or chosen_url) else "Release has no Windows .exe asset.",
     )
 
-
 def download_update(
     url: str,
     asset_name: str,
-    progress_cb: Optional[Callable[[int], None]] = None,
+    progress_cb: Callable[[int], None] | None = None,
     timeout: float = 30.0,
 ) -> Path:
     """Download the GitHub release asset to %TEMP%/AuraStudio_Update/ and return its path."""
@@ -108,7 +102,6 @@ def download_update(
     if progress_cb:
         progress_cb(100)
     return dest
-
 
 def launch_update_installer(installer_path: Path) -> None:
     """Launch the downloaded installer (with --silent-update for Setup) and let caller exit."""

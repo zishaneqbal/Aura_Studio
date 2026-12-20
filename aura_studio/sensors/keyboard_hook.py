@@ -1,13 +1,10 @@
 """Global keystroke listener for instant reactive flash & per-key ripple effects."""
 
-from __future__ import annotations
-
 import ctypes
 import threading
 import time
-from typing import Dict, Optional
 
-_KEY_ALIAS_MAP: Dict[str, str] = {
+_KEY_ALIAS_MAP: dict[str, str] = {
     "SHIFT": "LSHIFT",
     "SHIFT_L": "LSHIFT",
     "SHIFT_R": "RSHIFT",
@@ -38,7 +35,7 @@ _KEY_ALIAS_MAP: Dict[str, str] = {
     "SLASH": "/",
 }
 
-_VK_OEM_MAP: Dict[int, str] = {
+_VK_OEM_MAP: dict[int, str] = {
     192: "`",
     189: "-",
     187: "=",
@@ -53,7 +50,7 @@ _VK_OEM_MAP: Dict[int, str] = {
 }
 
 # Complete Win32 Virtual-Key -> Logical Key Name map for reliable GetAsyncKeyState polling
-_WIN32_VK_MAP: Dict[int, str] = {
+_WIN32_VK_MAP: dict[int, str] = {
     0x1B: "ESC",
     0x70: "F1", 0x71: "F2", 0x72: "F3", 0x73: "F4",
     0x74: "F5", 0x75: "F6", 0x76: "F7", 0x77: "F8",
@@ -75,19 +72,18 @@ _WIN32_VK_MAP: Dict[int, str] = {
     **_VK_OEM_MAP,
 }
 
-
 class KeystrokeSensor:
     """Tracks global keypresses via pynput hook and 10ms Win32 GetAsyncKeyState thread."""
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._last_press_time: float = 0.0
-        self._key_times: Dict[str, float] = {}
+        self._key_times: dict[str, float] = {}
         self._listener = None
-        self._prev_down: Dict[int, bool] = {}
+        self._prev_down: dict[int, bool] = {}
         self._running = False
         self._enabled = False
-        self._poll_thread: Optional[threading.Thread] = None
+        self._poll_thread: threading.Thread | None = None
 
     def set_active(self, enabled: bool) -> None:
         self._enabled = enabled
@@ -170,7 +166,7 @@ class KeystrokeSensor:
             if norm:
                 self._key_times[norm] = now
 
-    def get_activity(self, decay_ms: int = 350) -> tuple[float, Dict[str, float]]:
+    def get_activity(self, decay_ms: int = 350) -> tuple[float, dict[str, float]]:
         """Return (global_intensity 0..1, {key_name: intensity 0..1})."""
         now = time.monotonic()
         self._poll_win32_keys(now)
@@ -179,7 +175,7 @@ class KeystrokeSensor:
             elapsed = now - self._last_press_time
             global_intensity = max(0.0, 1.0 - (elapsed / decay_s)) if self._last_press_time > 0 else 0.0
 
-            active_keys: Dict[str, float] = {}
+            active_keys: dict[str, float] = {}
             expired = []
             for k, ts in self._key_times.items():
                 dt = now - ts

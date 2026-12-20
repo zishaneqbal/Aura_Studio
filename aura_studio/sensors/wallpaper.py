@@ -1,23 +1,19 @@
 """Windows 11 desktop wallpaper path detection & distinct vibrant palette extraction."""
 
-from __future__ import annotations
-
 import colorsys
 import ctypes
 import os
 import threading
 import time
 from pathlib import Path
-from typing import List, Optional, Tuple
 
 from PIL import Image
 
-RGB = Tuple[int, int, int]
+RGB = tuple[int, int, int]
 
 SPI_GETDESKWALLPAPER = 0x0073
 
-
-def get_windows_wallpaper_path() -> Optional[Path]:
+def get_windows_wallpaper_path() -> Path | None:
     """Query the current Windows 11 desktop wallpaper file path."""
     buf = ctypes.create_unicode_buffer(512)
     ok = ctypes.windll.user32.SystemParametersInfoW(SPI_GETDESKWALLPAPER, len(buf), buf, 0)
@@ -46,12 +42,10 @@ def get_windows_wallpaper_path() -> Optional[Path]:
         return transcoded
     return None
 
-
 def _color_dist_sq(c1: RGB, c2: RGB) -> int:
     return (c1[0] - c2[0]) ** 2 + (c1[1] - c2[1]) ** 2 + (c1[2] - c2[2]) ** 2
 
-
-def extract_wallpaper_palette(image_path: Path, count: int = 4) -> List[RGB]:
+def extract_wallpaper_palette(image_path: Path, count: int = 4) -> list[RGB]:
     """Extract distinct, vibrant accent colors from a wallpaper image."""
     try:
         with Image.open(image_path) as img:
@@ -60,7 +54,7 @@ def extract_wallpaper_palette(image_path: Path, count: int = 4) -> List[RGB]:
             palette_data = quantized.getpalette() or []
             color_counts = quantized.getcolors() or []
 
-            candidates: List[Tuple[float, RGB]] = []
+            candidates: list[tuple[float, RGB]] = []
             for freq, idx in color_counts:
                 base = idx * 3
                 if base + 2 >= len(palette_data):
@@ -79,7 +73,7 @@ def extract_wallpaper_palette(image_path: Path, count: int = 4) -> List[RGB]:
             candidates.sort(key=lambda x: x[0], reverse=True)
 
             # Pick distinct colors (minimum RGB distance) so palette isn't 4 identical shades
-            picked: List[RGB] = []
+            picked: list[RGB] = []
             for _, raw_rgb in candidates:
                 h, s, v = colorsys.rgb_to_hsv(raw_rgb[0] / 255.0, raw_rgb[1] / 255.0, raw_rgb[2] / 255.0)
                 s = min(1.0, max(0.35, s * 1.2) if s > 0.12 else s)
@@ -107,19 +101,18 @@ def extract_wallpaper_palette(image_path: Path, count: int = 4) -> List[RGB]:
     except Exception:
         return [(0, 212, 255)]
 
-
 class WallpaperSensor:
     """Polls Windows 11 wallpaper on demand in a background thread."""
 
     def __init__(self, poll_interval: float = 3.0) -> None:
         self.poll_interval = poll_interval
         self._last_check = 0.0
-        self._last_sig: Optional[Tuple[str, float, int]] = None
+        self._last_sig: tuple[str, float, int] | None = None
         self._lock = threading.Lock()
         self._polling = False
-        self._palette: List[RGB] = [(0, 212, 255), (120, 90, 255)]
+        self._palette: list[RGB] = [(0, 212, 255), (120, 90, 255)]
 
-    def get_palette(self, active: bool = True) -> List[RGB]:
+    def get_palette(self, active: bool = True) -> list[RGB]:
         if active:
             now = time.monotonic()
             if (now - self._last_check) >= self.poll_interval and not self._polling:

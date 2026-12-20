@@ -1,16 +1,12 @@
 """Windows WASAPI loopback audio capture and FFT beat/spectrum analyzer."""
 
-from __future__ import annotations
-
 import ctypes
 from ctypes import wintypes
 import threading
 import time
 from dataclasses import dataclass, field
-from typing import List, Optional
 
 import numpy as np
-
 
 def _get_default_output_endpoint_id() -> str:
     """Return the Windows default audio output endpoint ID (or name fallback) for hot-swap detection."""
@@ -28,7 +24,6 @@ def _get_default_output_endpoint_id() -> str:
         pass
     return ""
 
-
 @dataclass
 class AudioMetrics:
     bass: float = 0.0
@@ -39,10 +34,9 @@ class AudioMetrics:
     is_bass_beat: bool = False
     is_mid_beat: bool = False
     is_treble_beat: bool = False
-    bands: List[float] = field(default_factory=lambda: [0.0] * 8)
+    bands: list[float] = field(default_factory=lambda: [0.0] * 8)
     device_name: str = "Unavailable"
     active: bool = False
-
 
 class AudioLoopbackSensor:
     """Captures system audio via PyAudioWPatch WASAPI loopback with non-blocking callback."""
@@ -51,13 +45,13 @@ class AudioLoopbackSensor:
         self._lock = threading.Lock()
         self._metrics = AudioMetrics()
         self._running = False
-        self._thread: Optional[threading.Thread] = None
-        self._bass_flux_hist: List[float] = []
-        self._mid_flux_hist: List[float] = []
-        self._treble_flux_hist: List[float] = []
-        self._prev_log_spec: Optional[np.ndarray] = None
-        self._smooth_bands: List[float] = [0.0] * 8
-        self._band_bg: List[float] = [0.0] * 8
+        self._thread: threading.Thread | None = None
+        self._bass_flux_hist: list[float] = []
+        self._mid_flux_hist: list[float] = []
+        self._treble_flux_hist: list[float] = []
+        self._prev_log_spec: np.ndarray | None = None
+        self._smooth_bands: list[float] = [0.0] * 8
+        self._band_bg: list[float] = [0.0] * 8
         self._last_bass_beat = 0.0
         self._last_mid_beat = 0.0
         self._last_treble_beat = 0.0
@@ -156,7 +150,7 @@ class AudioLoopbackSensor:
                 mid_mask = (freqs >= 200) & (freqs < 2400)
                 treble_mask = (freqs >= 2600) & (freqs < 14000)
 
-                def _detect_band_onset(flux_val: float, hist: List[float], min_thresh: float, k_std: float) -> bool:
+                def _detect_band_onset(flux_val: float, hist: list[float], min_thresh: float, k_std: float) -> bool:
                     hist.append(flux_val)
                     if len(hist) > 22:
                         hist.pop(0)

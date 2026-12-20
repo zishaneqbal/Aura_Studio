@@ -1,21 +1,17 @@
 """Fast screen color sampling for Screen Ambilight mode using mss + numpy."""
 
-from __future__ import annotations
-
 import colorsys
-from typing import Tuple
 
 import numpy as np
 
-RGB = Tuple[int, int, int]
-
+RGB = tuple[int, int, int]
 
 class ScreenAmbilightSensor:
     """Samples the primary monitor at high speed with exponential smoothing."""
 
     def __init__(self) -> None:
         self._sct = None
-        self._smoothed: Tuple[float, float, float] = (0.0, 212.0, 255.0)
+        self._smoothed: tuple[float, float, float] = (0.0, 212.0, 255.0)
 
     def _ensure_sct(self) -> bool:
         if self._sct is not None:

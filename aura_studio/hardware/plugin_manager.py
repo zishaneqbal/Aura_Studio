@@ -5,25 +5,21 @@ RGB encoding, searches/downloads community HID protocol plugins or chipset profi
 and hot-loads them into %APPDATA%/AuraStudio/plugins/.
 """
 
-from __future__ import annotations
-
 import json
 import re
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
 
 from aura_studio.config import APPDATA_DIR
 
 PLUGINS_DIR = APPDATA_DIR / "plugins"
 
 # Known community HID plugin URLs indexed by (vid, pid)
-CURATED_PLUGIN_URLS: Dict[Tuple[int, int], str] = {
+CURATED_PLUGIN_URLS: dict[tuple[int, int], str] = {
     (0x258A, 0x010C): "https://raw.githubusercontent.com/MRtojisan/portronics-hydra-10-SignalRGB-Plugin/main/zz_Portronics_Hydra10.js",
 }
-
 
 @dataclass
 class HardwarePluginSpec:
@@ -33,12 +29,11 @@ class HardwarePluginSpec:
     usage_page: int = 0xFF00
     usage: int = 0x0001
     report_id: int = 0x06
-    header: List[int] = field(default_factory=lambda: [0x06, 0x08, 0x00, 0x00, 0x01, 0x00, 0x7A, 0x01])
+    header: list[int] = field(default_factory=lambda: [0x06, 0x08, 0x00, 0x00, 0x01, 0x00, 0x7A, 0x01])
     packet_size: int = 520
-    vleds: List[int] = field(default_factory=list)
+    vleds: list[int] = field(default_factory=list)
     use_feature_report: bool = True
     source_url: str = ""
-
 
 @dataclass
 class UnsupportedDevice:
@@ -46,7 +41,6 @@ class UnsupportedDevice:
     pid: int
     name: str
     transport: str
-
 
 def _ensure_plugins_dir() -> Path:
     try:
@@ -57,10 +51,9 @@ def _ensure_plugins_dir() -> Path:
         local.mkdir(parents=True, exist_ok=True)
         return local
 
-
-def load_installed_plugins() -> Dict[Tuple[int, int], HardwarePluginSpec]:
+def load_installed_plugins() -> dict[tuple[int, int], HardwarePluginSpec]:
     """Load all downloaded/installed hardware encoding JSON specs."""
-    plugins: Dict[Tuple[int, int], HardwarePluginSpec] = {}
+    plugins: dict[tuple[int, int], HardwarePluginSpec] = {}
     try:
         if not PLUGINS_DIR.exists():
             return plugins
@@ -89,7 +82,6 @@ def load_installed_plugins() -> Dict[Tuple[int, int], HardwarePluginSpec]:
             continue
     return plugins
 
-
 def save_plugin_spec(spec: HardwarePluginSpec) -> Path:
     pdir = _ensure_plugins_dir()
     out = pdir / f"{spec.vid:04x}_{spec.pid:04x}.json"
@@ -109,8 +101,7 @@ def save_plugin_spec(spec: HardwarePluginSpec) -> Path:
     out.write_text(json.dumps(data, indent=2), encoding="utf-8")
     return out
 
-
-def parse_signalrgb_js_plugin(js_text: str, vid: int, pid: int, source_url: str = "") -> Optional[HardwarePluginSpec]:
+def parse_signalrgb_js_plugin(js_text: str, vid: int, pid: int, source_url: str = "") -> HardwarePluginSpec | None:
     """Extract HID endpoint, packet header, size, and vLeds from a SignalRGB JS plugin."""
     name_m = re.search(r'export\s+function\s+Name\s*\(\)\s*\{\s*return\s*["\']([^"\']+)["\']', js_text)
     name = name_m.group(1) if name_m else f"Keyboard {vid:04X}:{pid:04X}"
@@ -133,7 +124,7 @@ def parse_signalrgb_js_plugin(js_text: str, vid: int, pid: int, source_url: str 
     use_feature = "send_report" in js_text
 
     vleds_m = re.search(r'vLeds\s*:\s*\[([0-9,\s]+)\]', js_text)
-    vleds: List[int] = []
+    vleds: list[int] = []
     if vleds_m:
         vleds = [int(x.strip()) for x in vleds_m.group(1).split(",") if x.strip()]
 
@@ -151,12 +142,10 @@ def parse_signalrgb_js_plugin(js_text: str, vid: int, pid: int, source_url: str 
         source_url=source_url,
     )
 
-
 def _fetch_text(url: str, timeout: float = 8.0) -> str:
     req = urllib.request.Request(url, headers={"User-Agent": "AuraStudio/2.0"})
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         return resp.read().decode("utf-8", errors="replace")
-
 
 def build_github_issue_url(vid: int, pid: int, name: str, transport: str = "Unknown") -> str:
     """Build a pre-filled GitHub issue URL for reporting an unsupported keyboard."""
@@ -172,12 +161,10 @@ def build_github_issue_url(vid: int, pid: int, name: str, transport: str = "Unkn
     )
     return f"https://github.com/zishaneqbal/Aura_Studio/issues/new?title={title}&body={body}"
 
-
 def has_curated_plugin(vid: int, pid: int) -> bool:
     return (vid, pid) in CURATED_PLUGIN_URLS
 
-
-def download_plugin_for_device(vid: int, pid: int, name: str) -> Tuple[bool, str]:
+def download_plugin_for_device(vid: int, pid: int, name: str) -> tuple[bool, str]:
     """Download an exact compatible community HID encoding plugin for (vid, pid).
 
     Returns (success, message).

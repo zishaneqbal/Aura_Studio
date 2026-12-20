@@ -18,7 +18,6 @@ from aura_studio.hardware.plugin_manager import parse_signalrgb_js_plugin
 from aura_studio.hardware.universal_laptop import UniversalLaptopBackend
 from aura_studio.sensors.keyboard_hook import KeystrokeSensor
 
-
 class TestCore(unittest.TestCase):
     def test_pack_tuf_rgb_args(self) -> None:
         arg1, arg2 = pack_tuf_rgb_args(255, 128, 64, mode=0, speed_idx=1, save=False)
@@ -466,7 +465,6 @@ class TestCore(unittest.TestCase):
         self.assertTrue(backend.set_brightness(3))
         self.assertEqual(dchu_calls, [(0x67, [0, 0, 1, 0xE0]), (0x67, [255, 0, 0, 0xF4])])
 
-
     def test_system_health_cpu_load(self) -> None:
         from aura_studio.sensors.system_stats import SystemStats, SystemStatsSensor
 
@@ -485,7 +483,6 @@ class TestCore(unittest.TestCase):
         self.assertGreater(f_cpu.zone_color[0], 0)
         self.assertIn("ESC", f_cpu.per_key_map)
         self.assertNotEqual(f_cpu.per_key_map["ESC"], f_cpu.per_key_map["BACKSPACE"])
-
 
 if __name__ == "__main__":
     unittest.main()

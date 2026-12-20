@@ -1,15 +1,12 @@
 """Automatic detection of connected keyboard size and physical structure."""
 
-from __future__ import annotations
-
 import re
 from dataclasses import dataclass
-from typing import Iterable, Optional, Tuple
+from collections.abc import Iterable
 
 from aura_studio.effects.layouts import KEYBOARD_LAYOUTS
 
-_CACHED_LAPTOP_MODEL: Optional[str] = None
-
+_CACHED_LAPTOP_MODEL: str | None = None
 
 @dataclass(frozen=True)
 class DetectedKeyboardLayout:
@@ -17,7 +14,6 @@ class DetectedKeyboardLayout:
     display_name: str   # e.g. "65% Compact (68-Key)"
     device_name: str    # e.g. "BY Tech Hydra 10" or "ASUS TUF Gaming A15"
     source: str         # "external" | "builtin"
-
 
 def get_laptop_model_name() -> str:
     """Return cached laptop model/family string via Registry BIOS (with WMI fallback)."""
@@ -56,8 +52,7 @@ def get_laptop_model_name() -> str:
     _CACHED_LAPTOP_MODEL = model
     return model
 
-
-def infer_layout_from_led_count(led_count: int) -> Optional[str]:
+def infer_layout_from_led_count(led_count: int) -> str | None:
     """Infer standard form factor from reported HID/LampArray LED count."""
     if led_count <= 0:
         return None
@@ -73,8 +68,7 @@ def infer_layout_from_led_count(led_count: int) -> Optional[str]:
         return "96%"
     return "100%"
 
-
-def _contains_token(text: str, tokens: Tuple[str, ...]) -> bool:
+def _contains_token(text: str, tokens: tuple[str, ...]) -> bool:
     for tok in tokens:
         if len(tok) <= 3 and tok.isalnum():
             if re.search(rf"(?<![a-z0-9]){re.escape(tok)}(?![a-z0-9])", text):
@@ -82,7 +76,6 @@ def _contains_token(text: str, tokens: Tuple[str, ...]) -> bool:
         elif tok in text:
             return True
     return False
-
 
 def infer_external_layout(
     name: str,
@@ -154,7 +147,6 @@ def infer_external_layout(
 
     return "100%"
 
-
 def infer_laptop_layout(manufacturer: str = "", model: str = "") -> str:
     """Infer built-in laptop keyboard structure (compact 75% vs 96% with numpad)."""
     combined = f"{manufacturer} {model}".lower()
@@ -191,14 +183,13 @@ def infer_laptop_layout(manufacturer: str = "", model: str = "") -> str:
 
     return "75%"
 
-
 def detect_keyboard_layout(
     device_target: str,
     direct_devices: Iterable[object],
     disabled_devices: Iterable[str],
     usb_keyboard_names: Iterable[str] = (),
     manufacturer: str = "",
-    laptop_model: Optional[str] = None,
+    laptop_model: str | None = None,
     override_layout: str = "Auto",
 ) -> DetectedKeyboardLayout:
     """Detect the active keyboard's form factor and structure for live preview."""

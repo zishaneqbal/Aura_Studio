@@ -1,14 +1,11 @@
 """System health sensor: CPU load, GPU temp/load, and battery state (non-blocking)."""
 
-from __future__ import annotations
-
 import subprocess
 import threading
 import time
 from dataclasses import dataclass
 
 import psutil
-
 
 @dataclass
 class SystemStats:
@@ -17,7 +14,6 @@ class SystemStats:
     gpu_load: int = 0
     battery_percent: int = 100
     power_plugged: bool = True
-
 
 class SystemStatsSensor:
     """Polls CPU, NVIDIA GPU (via nvidia-smi), and battery asynchronously without blocking UI."""

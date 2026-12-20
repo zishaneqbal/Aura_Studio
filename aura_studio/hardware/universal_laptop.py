@@ -13,17 +13,13 @@ Supports detection AND brightness/RGB control for:
 10. Windows 11 Built-in HID LampArray (UsagePage 0x59)
 """
 
-from __future__ import annotations
-
 import ctypes
 import glob
 import os
 import struct
 import threading
-from typing import Optional
 
 from .asus_acpi import AsusAcpiBackend
-
 
 def get_laptop_manufacturer() -> str:
     """Return the system manufacturer string via Windows Registry (with WMI fallback)."""
@@ -47,7 +43,6 @@ def get_laptop_manufacturer() -> str:
     except Exception:
         pass
     return ""
-
 
 class UniversalLaptopBackend:
     """Multi-brand laptop RGB & backlight controller."""
@@ -397,7 +392,7 @@ class UniversalLaptopBackend:
             self._last_error = f"Laptop HID probe: {exc}"
         return False
 
-    def get_brightness(self) -> Optional[int]:
+    def get_brightness(self) -> int | None:
         """Read current built-in laptop keyboard backlight brightness (0..3) if supported."""
         if self._asus.connected:
             return self._asus.get_brightness()

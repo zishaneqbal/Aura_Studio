@@ -1,14 +1,11 @@
 """Liquid Glass QSS theme and Aura Studio multi-resolution vector logo."""
 
-from __future__ import annotations
-
 import tempfile
 from pathlib import Path
 
 from PySide6.QtCore import QEasingCurve, QPointF, QPropertyAnimation, QRectF, Qt
 from PySide6.QtGui import QColor, QIcon, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap, QRadialGradient
 from PySide6.QtWidgets import QSlider
-
 
 def _ensure_check_icon_path() -> str:
     """Create a crisp 32x32 checkmark PNG in temp dir for QCheckBox::indicator:checked."""
@@ -33,7 +30,6 @@ def _ensure_check_icon_path() -> str:
         pass
     return out.as_posix()
 
-
 def _ensure_chevron_icon_path() -> str:
     """Create a crisp 16x16 chevron-down PNG in temp dir for QComboBox::down-arrow."""
     out = Path(tempfile.gettempdir()) / "aura_studio_chevron.png"
@@ -56,7 +52,6 @@ def _ensure_chevron_icon_path() -> str:
     except Exception:
         pass
     return out.as_posix()
-
 
 def create_aura_logo_pixmap(size: int = 40) -> QPixmap:
     """Draw a sleek, relatable Aura Studio RGB keyboard/prism logo."""
@@ -104,14 +99,12 @@ def create_aura_logo_pixmap(size: int = 40) -> QPixmap:
     p.end()
     return pm
 
-
 def create_aura_logo_icon(size: int = 40) -> QIcon:
     """Return a multi-resolution QIcon so Windows taskbar and titlebar stay sharp."""
     icon = QIcon()
     for s in (16, 24, 32, 48, 64, 128, 256):
         icon.addPixmap(create_aura_logo_pixmap(s))
     return icon
-
 
 AURA_DARK_QSS = """
 QMainWindow {
@@ -663,7 +656,6 @@ QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {
 }
 """
 
-
 def get_aura_qss() -> str:
     """Return AURA_DARK_QSS with freshly generated checkmark and chevron icon paths."""
     return (
@@ -671,7 +663,6 @@ def get_aura_qss() -> str:
         .replace("__AURA_CHECK_ICON__", _ensure_check_icon_path())
         .replace("__AURA_CHEVRON_ICON__", _ensure_chevron_icon_path())
     )
-
 
 def apply_expo_reveal(widget, duration_ms: int = 900) -> None:
     """Animate window entrance with signature OutExpo curve [0.16, 1, 0.3, 1]."""
@@ -685,7 +676,6 @@ def apply_expo_reveal(widget, duration_ms: int = 900) -> None:
         anim.start()
     except Exception:
         pass
-
 
 class OpticalSlider(QSlider):
     """OpticalSlider: recessed optical track, cobalt glow fill, and glass thumb."""

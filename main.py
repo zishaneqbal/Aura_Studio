@@ -1,7 +1,5 @@
 """Entry point for Aura Studio."""
 
-from __future__ import annotations
-
 import ctypes
 import signal
 import sys
@@ -13,7 +11,6 @@ from aura_studio.effects import EffectEngine
 from aura_studio.hardware import RGBController
 from aura_studio.ui import AuraTrayIcon, MainWindow
 from aura_studio.ui.theme import create_aura_logo_icon
-
 
 def main() -> int:
     try:
@@ -66,7 +63,6 @@ def main() -> int:
         window.show()
 
     return app.exec()
-
 
 if __name__ == "__main__":
     sys.exit(main())

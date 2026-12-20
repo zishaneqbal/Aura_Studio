@@ -1,19 +1,15 @@
 """Interactive universal keyboard visual preview & per-key color painter."""
 
-from __future__ import annotations
-
-from typing import Dict, List, Tuple
-
 from PySide6.QtCore import QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QLinearGradient, QPainter, QPen
 from PySide6.QtWidgets import QWidget
 
 from aura_studio.effects.layouts import KEYBOARD_LAYOUTS, is_gap_token, key_unit_width
 
-RGB = Tuple[int, int, int]
+RGB = tuple[int, int, int]
 
 # Friendly compact labels for numpad / modifier keys in preview
-_KEY_DISPLAY_LABELS: Dict[str, str] = {
+_KEY_DISPLAY_LABELS: dict[str, str] = {
     "BACKSPACE": "BKSP",
     "LSHIFT": "SHFT",
     "RSHIFT": "SHFT",
@@ -44,7 +40,6 @@ _KEY_DISPLAY_LABELS: Dict[str, str] = {
     "DOWN": "↓",
 }
 
-
 class KeyboardWidget(QWidget):
     """Renders a universal ANSI keyboard with liquid-glass keycaps and per-key painting."""
 
@@ -54,10 +49,10 @@ class KeyboardWidget(QWidget):
         super().__init__(parent)
         self.setMinimumHeight(140)
         self._zone_color: RGB = (0, 212, 255)
-        self._per_key_map: Dict[str, RGB] = {}
+        self._per_key_map: dict[str, RGB] = {}
         self._brightness: float = 1.0
-        self._key_rects: List[Tuple[str, QRectF]] = []
-        self._cached_size: Tuple[int, int] = (0, 0)
+        self._key_rects: list[tuple[str, QRectF]] = []
+        self._cached_size: tuple[int, int] = (0, 0)
         self._per_key_editable: bool = False
         self._layout_id: str = "75%"
         self._key_font = QFont("Segoe UI", 8, QFont.Bold)
@@ -82,7 +77,7 @@ class KeyboardWidget(QWidget):
     def update_colors(
         self,
         zone_color: RGB,
-        per_key_map: Dict[str, RGB],
+        per_key_map: dict[str, RGB],
         brightness: float = 1.0,
     ) -> None:
         b = max(0.0, min(1.0, brightness))

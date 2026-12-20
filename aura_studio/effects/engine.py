@@ -1,12 +1,9 @@
 """Real-time lighting effect engine driving all connected RGB keyboards & live previews."""
 
-from __future__ import annotations
-
 import colorsys
 import math
 import time
 from dataclasses import dataclass, field
-from typing import Dict, List, Optional, Tuple
 
 from aura_studio.config import BRIGHTNESS_SCALES, MUSIC_PALETTES, Profile
 from aura_studio.effects.layouts import KEYBOARD_LAYOUTS, is_gap_token, key_unit_width
@@ -20,8 +17,7 @@ from aura_studio.sensors import (
 from aura_studio.sensors.audio_loopback import AudioMetrics
 from aura_studio.sensors.system_stats import SystemStats
 
-RGB = Tuple[int, int, int]
-
+RGB = tuple[int, int, int]
 
 def lerp_rgb(c1: RGB, c2: RGB, t: float) -> RGB:
     t = max(0.0, min(1.0, t))
@@ -31,13 +27,11 @@ def lerp_rgb(c1: RGB, c2: RGB, t: float) -> RGB:
         int(c1[2] + (c2[2] - c1[2]) * t),
     )
 
-
 def hsv_to_rgb(h: float, s: float, v: float) -> RGB:
     r, g, b = colorsys.hsv_to_rgb(h % 1.0, max(0.0, min(1.0, s)), max(0.0, min(1.0, v)))
     return (int(r * 255), int(g * 255), int(b * 255))
 
-
-def sample_palette(stops: List[RGB], t: float) -> RGB:
+def sample_palette(stops: list[RGB], t: float) -> RGB:
     if not stops:
         return (0, 212, 255)
     if len(stops) == 1:
@@ -48,30 +42,27 @@ def sample_palette(stops: List[RGB], t: float) -> RGB:
     frac = scaled - idx
     return lerp_rgb(stops[idx], stops[idx + 1], frac)
 
-
 @dataclass
 class EffectFrame:
     zone_color: RGB = (0, 212, 255)
-    per_key_map: Dict[str, RGB] = field(default_factory=dict)
+    per_key_map: dict[str, RGB] = field(default_factory=dict)
     brightness: float = 1.0  # 0.0 .. 1.0
-    audio: Optional[AudioMetrics] = None
-    stats: Optional[SystemStats] = None
-    wallpaper_palette: List[RGB] = field(default_factory=list)
-
+    audio: AudioMetrics | None = None
+    stats: SystemStats | None = None
+    wallpaper_palette: list[RGB] = field(default_factory=list)
 
 # Logical key names for universal ANSI 75%/laptop keyboard layout (row, col) -> name
-KEYBOARD_KEY_ROWS: List[List[str]] = KEYBOARD_LAYOUTS["75%"].rows
-
+KEYBOARD_KEY_ROWS: list[list[str]] = KEYBOARD_LAYOUTS["75%"].rows
 
 def _build_key_xy_positions(
-    rows: List[List[str]] | None = None,
-    width_overrides: Dict[str, float] | None = None,
-) -> Tuple[Dict[str, float], Dict[str, float]]:
+    rows: list[list[str]] | None = None,
+    width_overrides: dict[str, float] | None = None,
+) -> tuple[dict[str, float], dict[str, float]]:
     """Return normalized [0.0, 1.0] (x, y) center for each key across the full keyboard."""
     target_rows = rows if rows is not None else KEYBOARD_KEY_ROWS
     overrides = width_overrides if width_overrides is not None else KEYBOARD_LAYOUTS["75%"].width_overrides
-    pos_x: Dict[str, float] = {}
-    pos_y: Dict[str, float] = {}
+    pos_x: dict[str, float] = {}
+    pos_y: dict[str, float] = {}
     n_rows = max(1, len(target_rows))
     for r_idx, row in enumerate(target_rows):
         total = sum(key_unit_width(k, overrides) for k in row)
@@ -85,9 +76,7 @@ def _build_key_xy_positions(
             cursor += w
     return pos_x, pos_y
 
-
 KEY_X_NORM, KEY_Y_NORM = _build_key_xy_positions()
-
 
 class EffectEngine:
     """Computes each RGB frame from active mode + live sensors."""
@@ -105,14 +94,14 @@ class EffectEngine:
         self._bass_env = 0.0
         self._mid_env = 0.0
         self._treble_env = 0.0
-        self._music_wave: List[float] = [0.0] * 32
+        self._music_wave: list[float] = [0.0] * 32
         self._wave_accum: float = 0.0
         self._smoothed_zone: RGB = (0, 212, 255)
         self._health_frac: float = 0.0
         self._layout_id: str = "75%"
-        self._active_rows: List[List[str]] = KEYBOARD_KEY_ROWS
-        self._active_x_norm: Dict[str, float] = KEY_X_NORM
-        self._active_y_norm: Dict[str, float] = KEY_Y_NORM
+        self._active_rows: list[list[str]] = KEYBOARD_KEY_ROWS
+        self._active_x_norm: dict[str, float] = KEY_X_NORM
+        self._active_y_norm: dict[str, float] = KEY_Y_NORM
 
     def set_layout(self, layout_id: str) -> None:
         """Update active keyboard structure used for per-key effect calculations."""
@@ -161,7 +150,7 @@ class EffectEngine:
         stats = self.stats_sensor.get_stats() if mode == "System Health" else None
         palette = self.wallpaper_sensor.get_palette(active=(mode == "Wallpaper Sync")) if mode == "Wallpaper Sync" else []
 
-        per_key: Dict[str, RGB] = {}
+        per_key: dict[str, RGB] = {}
         zone: RGB = primary
         sub_style = profile.get_mode_style(mode)
 
@@ -535,9 +524,9 @@ class EffectEngine:
             wallpaper_palette=palette,
         )
 
-    def frame_to_flat_list(self, frame: EffectFrame) -> List[RGB]:
+    def frame_to_flat_list(self, frame: EffectFrame) -> list[RGB]:
         """Flatten per-key map into ordered list for LED arrays."""
-        colors: List[RGB] = []
+        colors: list[RGB] = []
         for row in self._active_rows:
             for key in row:
                 if not is_gap_token(key):

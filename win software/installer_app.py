@@ -1,7 +1,5 @@
 """Modern Liquid Glass Windows Installer & Uninstaller for Aura Studio."""
 
-from __future__ import annotations
-
 import ctypes
 import json
 import os
@@ -37,11 +35,9 @@ UNINSTALL_REG = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\AuraStudio
 RUN_REG_PATH = r"Software\Microsoft\Windows\CurrentVersion\Run"
 RUN_VALUE_NAME = "AuraStudio"
 
-
 def _resource_path(name: str) -> Path:
     base = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
     return base / name
-
 
 def _create_shortcut(lnk_path: Path, target: Path, icon_path: Path, work_dir: Path) -> None:
     import win32com.client  # type: ignore
@@ -54,7 +50,6 @@ def _create_shortcut(lnk_path: Path, target: Path, icon_path: Path, work_dir: Pa
     shortcut.IconLocation = str(icon_path) if icon_path.suffix.lower() == ".ico" else f"{icon_path},0"
     shortcut.Description = "Aura Studio - Universal RGB Controller"
     shortcut.save()
-
 
 def _refresh_shell_icons() -> None:
     try:
@@ -71,7 +66,6 @@ def _refresh_shell_icons() -> None:
     except Exception:
         pass
 
-
 def _register_uninstall(exe_path: Path, uninstaller_path: Path) -> None:
     with winreg.CreateKey(winreg.HKEY_CURRENT_USER, UNINSTALL_REG) as key:
         winreg.SetValueEx(key, "DisplayName", 0, winreg.REG_SZ, APP_NAME)
@@ -82,7 +76,6 @@ def _register_uninstall(exe_path: Path, uninstaller_path: Path) -> None:
         winreg.SetValueEx(key, "UninstallString", 0, winreg.REG_SZ, f'"{uninstaller_path}" --uninstall')
         winreg.SetValueEx(key, "NoModify", 0, winreg.REG_DWORD, 1)
         winreg.SetValueEx(key, "NoRepair", 0, winreg.REG_DWORD, 1)
-
 
 def _set_autostart(exe_path: Path, enabled: bool) -> None:
     try:
@@ -97,7 +90,6 @@ def _set_autostart(exe_path: Path, enabled: bool) -> None:
     except OSError:
         pass
 
-
 def _write_initial_prefs(auto_start: bool) -> None:
     cfg_dir = Path(os.environ.get("APPDATA", Path.home())) / "AuraStudio"
     cfg_path = cfg_dir / "config.json"
@@ -110,7 +102,6 @@ def _write_initial_prefs(auto_start: bool) -> None:
         cfg_path.write_text(json.dumps(data, indent=2), encoding="utf-8")
     except Exception:
         pass
-
 
 def _run_uninstall() -> None:
     try:
@@ -161,7 +152,6 @@ def _run_uninstall() -> None:
 
     app = QApplication.instance() or QApplication(sys.argv)
     QMessageBox.information(None, APP_NAME, "Aura Studio has been uninstalled.")
-
 
 class InstallerDialog(QDialog):
     """Modern dark-glass installer window for Aura Studio."""
@@ -366,7 +356,6 @@ class InstallerDialog(QDialog):
         QMessageBox.information(self, "Aura Studio Setup", "Aura Studio has been installed successfully!")
         self.accept()
 
-
 def _run_silent_update() -> None:
     """Silently update an existing Aura Studio installation and relaunch it."""
     import time
@@ -424,7 +413,6 @@ def _run_silent_update() -> None:
     flags = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
     subprocess.Popen([str(dest_exe)], cwd=str(install_dir), creationflags=flags)
 
-
 def main() -> int:
     try:
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("AuraStudio.Setup.2")
@@ -441,7 +429,6 @@ def main() -> int:
     dlg = InstallerDialog()
     dlg.show()
     return app.exec()
-
 
 if __name__ == "__main__":
     sys.exit(main())

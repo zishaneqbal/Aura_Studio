@@ -1,7 +1,5 @@
 """Build script to package AuraStudio.exe and AuraStudio_Setup.exe."""
 
-from __future__ import annotations
-
 import os
 import subprocess
 import sys
@@ -12,7 +10,6 @@ PROJ_ROOT = ROOT.parent
 ASSETS = ROOT / "assets"
 ICO_PATH = ASSETS / "aura_studio.ico"
 DIST = ROOT / "dist"
-
 
 def generate_icon() -> None:
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -44,7 +41,6 @@ def generate_icon() -> None:
     )
     print(f"Generated multi-size icon: {ICO_PATH}")
 
-
 def build_app_exe() -> None:
     pyinstaller = str(Path(sys.executable).parent / "pyinstaller.exe")
     cmd = [
@@ -67,7 +63,6 @@ def build_app_exe() -> None:
     ]
     subprocess.check_call(cmd, cwd=str(ROOT))
 
-
 def build_setup_exe() -> None:
     pyinstaller = str(Path(sys.executable).parent / "pyinstaller.exe")
     app_exe = DIST / "AuraStudio.exe"
@@ -87,7 +82,6 @@ def build_setup_exe() -> None:
         str(ROOT / "installer_app.py"),
     ]
     subprocess.check_call(cmd, cwd=str(ROOT))
-
 
 if __name__ == "__main__":
     generate_icon()
