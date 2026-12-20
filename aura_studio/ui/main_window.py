@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
     QColorDialog,
     QComboBox,
     QDialog,
+    QDialogButtonBox,
     QFrame,
     QHBoxLayout,
     QInputDialog,
@@ -174,11 +175,12 @@ class LiquidBackdrop(QWidget):
 
 
 class LiquidComboBox(QComboBox):
-    """Liquid-glass QComboBox that ignores plain single-key typing and supports Alt+Letter jumps."""
+    """Liquid-glass QComboBox that ignores Spacebar/single-key pops and supports Alt+Letter jumps."""
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
-        self.setFocusPolicy(Qt.ClickFocus)
+        self.setFocusPolicy(Qt.NoFocus)
+        self.activated.connect(lambda _idx: self.clearFocus())
         try:
             self.view().setSpacing(2)
         except Exception:
@@ -191,12 +193,19 @@ class LiquidComboBox(QComboBox):
             pass
         super().showPopup()
 
+    def hidePopup(self) -> None:
+        super().hidePopup()
+        self.clearFocus()
+
     def keyPressEvent(self, event) -> None:
         key = event.key()
+        if key == Qt.Key_Space:
+            event.ignore()
+            return
         if key in (
             Qt.Key_Up, Qt.Key_Down, Qt.Key_PageUp, Qt.Key_PageDown,
             Qt.Key_Home, Qt.Key_End, Qt.Key_Return, Qt.Key_Enter,
-            Qt.Key_Escape, Qt.Key_Tab, Qt.Key_Backtab, Qt.Key_Space,
+            Qt.Key_Escape, Qt.Key_Tab, Qt.Key_Backtab,
         ):
             super().keyPressEvent(event)
             return
@@ -224,6 +233,8 @@ class MainWindow(QMainWindow):
 
     hardwareChanged = Signal()
     updateCheckFinished = Signal(object)
+    updateDownloadProgress = Signal(int)
+    updateDownloadFinished = Signal(str, str)
 
     def __init__(
         self,
@@ -272,6 +283,9 @@ class MainWindow(QMainWindow):
         self._hw_poll_cycle: int = 0
         self._force_hw_rescan: bool = False
         self._available_update: Optional[UpdateCheckResult] = None
+        self._downloaded_update_path: Optional[Path] = None
+        self._downloading_update: bool = False
+        self._update_download_pct: int = 0
         self._last_swatch_palette: tuple = ()
 
         self.controller.set_device_target(self.cfg.device_target)
@@ -284,6 +298,8 @@ class MainWindow(QMainWindow):
 
         self.hardwareChanged.connect(self._refresh_status_label)
         self.updateCheckFinished.connect(self._on_periodic_update_result)
+        self.updateDownloadProgress.connect(self._on_bg_download_progress)
+        self.updateDownloadFinished.connect(self._on_bg_download_finished)
         self._trigger_hardware_discovery()
 
         interval_ms = max(6, int(1000 / max(10, self.cfg.fps_limit)))
@@ -728,6 +744,11 @@ class MainWindow(QMainWindow):
         body.addLayout(right_col, 1)
         main_layout.addLayout(body, 1)
 
+        # Prevent buttons from retaining focus so Spacebar never re-triggers clicked buttons
+        for btn in self.findChildren(QPushButton):
+            btn.setFocusPolicy(Qt.NoFocus)
+        self.setFocusPolicy(Qt.ClickFocus)
+
     # --- Profile & Mode Visibility ---
 
     def _rebuild_profile_combo(self) -> None:
@@ -830,7 +851,8 @@ class MainWindow(QMainWindow):
         hx = f"#{rgb[0]:02X}{rgb[1]:02X}{rgb[2]:02X}"
         luma = 0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2]
         fg = "#080A10" if luma > 150 else "#FFFFFF"
-        btn.setText(f"{label}: {hx}")
+        btn.setText(label)
+        btn.setToolTip(f"{label} ({hx})")
         btn.setStyleSheet(
             f"background-color: {hx}; color: {fg}; border: 1px solid rgba(255,255,255,70); "
             "border-top: 1.5px solid rgba(255,255,255,145); border-radius: 17px; font-weight: 700;"
@@ -875,23 +897,30 @@ class MainWindow(QMainWindow):
         self._refresh_settings_badge()
 
     def _refresh_settings_badge(self) -> None:
-        has_upd = bool(self._available_update and self._available_update.available)
+        update_ready = bool(self._downloaded_update_path and self._downloaded_update_path.exists())
+        target_obj = "UpdateIconBtn" if update_ready else "IconBtn"
+        if self.settings_btn.objectName() != target_obj:
+            self.settings_btn.setObjectName(target_obj)
+            self.settings_btn.style().unpolish(self.settings_btn)
+            self.settings_btn.style().polish(self.settings_btn)
+            self.settings_btn.update()
+
         if self._has_missing_plugin:
             self._update_dot.setStyleSheet(
                 "background-color: #F43F5E; border: 1.5px solid #080A12; border-radius: 4px;"
             )
             self._update_dot.setVisible(True)
-            self.settings_btn.setToolTip("Devices & Settings (Plugin needed for external keyboard)")
-        elif has_upd:
-            self._update_dot.setStyleSheet(
-                "background-color: #10B981; border: 1.5px solid #080A12; border-radius: 4px;"
-            )
-            self._update_dot.setVisible(True)
-            self.settings_btn.setToolTip(
-                f"Devices & Settings (Update v{self._available_update.latest_version} available)"
-            )
         else:
             self._update_dot.setVisible(False)
+
+        if update_ready and self._has_missing_plugin:
+            self.settings_btn.setToolTip("Update ready to install (also external keyboard plugin needed)")
+        elif update_ready:
+            ver = self._available_update.latest_version if self._available_update else "new"
+            self.settings_btn.setToolTip(f"Update v{ver} ready! Open Settings and click 'Restart to update'")
+        elif self._has_missing_plugin:
+            self.settings_btn.setToolTip("Devices & Settings (Plugin needed for external keyboard)")
+        else:
             self.settings_btn.setToolTip("Devices, External Keyboards & Settings")
 
     def _trigger_update_check(self) -> None:
@@ -901,7 +930,47 @@ class MainWindow(QMainWindow):
         ).start()
 
     def _on_periodic_update_result(self, res: UpdateCheckResult) -> None:
+        prev_ver = self._available_update.latest_version if self._available_update else ""
         self._available_update = res
+        if res.available and res.download_url:
+            need_download = (
+                not self._downloading_update
+                and (
+                    self._downloaded_update_path is None
+                    or not self._downloaded_update_path.exists()
+                    or res.latest_version != prev_ver
+                )
+            )
+            if need_download:
+                self._start_background_update_download(res)
+        self._refresh_settings_badge()
+
+    def _start_background_update_download(self, res: UpdateCheckResult) -> None:
+        if self._downloading_update or not res.download_url:
+            return
+        self._downloading_update = True
+        self._update_download_pct = 0
+        url = res.download_url
+        asset_name = res.asset_name or "AuraStudio_Setup.exe"
+
+        def _worker() -> None:
+            try:
+                from aura_studio.updater import download_update
+
+                dest = download_update(url, asset_name, progress_cb=self.updateDownloadProgress.emit)
+                self.updateDownloadFinished.emit(str(dest), "")
+            except Exception as exc:
+                self.updateDownloadFinished.emit("", str(exc))
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def _on_bg_download_progress(self, pct: int) -> None:
+        self._update_download_pct = pct
+
+    def _on_bg_download_finished(self, path_str: str, err: str) -> None:
+        self._downloading_update = False
+        if not err and path_str:
+            self._downloaded_update_path = Path(path_str)
         self._refresh_settings_badge()
 
     def _trigger_hardware_discovery(self, force_rescan: bool = False) -> None:
@@ -964,20 +1033,27 @@ class MainWindow(QMainWindow):
         lay.setSpacing(12)
 
         hdr_row = QHBoxLayout()
-        hdr_row.setSpacing(10)
+        hdr_row.setContentsMargins(0, 0, 0, 0)
+        hdr_row.setSpacing(12)
         logo = QLabel()
+        logo.setFixedSize(40, 40)
+        logo.setAlignment(Qt.AlignCenter)
         logo.setPixmap(create_aura_logo_pixmap(38))
-        hdr_row.addWidget(logo)
+        hdr_row.addWidget(logo, 0, Qt.AlignVCenter)
 
         title_col = QVBoxLayout()
+        title_col.setContentsMargins(0, 0, 0, 0)
         title_col.setSpacing(2)
         t_lbl = QLabel(f"AURA STUDIO v{APP_VERSION}")
         t_lbl.setObjectName("Title")
+        t_lbl.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
         s_lbl = QLabel("Release Notes & What's New")
         s_lbl.setObjectName("Subtitle")
+        s_lbl.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
         title_col.addWidget(t_lbl)
         title_col.addWidget(s_lbl)
         hdr_row.addLayout(title_col)
+        hdr_row.setAlignment(title_col, Qt.AlignVCenter)
         hdr_row.addStretch()
         lay.addLayout(hdr_row)
 
@@ -991,7 +1067,7 @@ class MainWindow(QMainWindow):
             lbl.setWordWrap(True)
             lbl.setStyleSheet("color:#DCE4F2; font-size:12px;")
             c_lay.addWidget(lbl)
-        lay.addWidget(card)
+        lay.addWidget(card, 1)
 
         foot = QHBoxLayout()
         foot.addStretch()
@@ -1080,15 +1156,29 @@ class MainWindow(QMainWindow):
             on_status_changed=self._refresh_status_label,
             on_fps_changed=self._update_fps,
             cached_update=self._available_update,
+            downloaded_update_path=self._downloaded_update_path,
+            downloading_update=self._downloading_update,
+            download_pct=self._update_download_pct,
             prompt_unsupported=bool(self.controller.get_unsupported_keyboards()),
             parent=self,
         )
         self.hardwareChanged.connect(dlg.refresh_devices)
+        self.updateDownloadProgress.connect(dlg._on_download_progress)
+        self.updateDownloadFinished.connect(dlg._on_download_finished)
         try:
             dlg.exec()
         finally:
+            if dlg._pending_update is not None:
+                self._available_update = dlg._pending_update
+            if dlg._downloaded_update_path is not None and dlg._downloaded_update_path.exists():
+                self._downloaded_update_path = dlg._downloaded_update_path
+            self._refresh_settings_badge()
+            self.settings_btn.clearFocus()
+            self.setFocus()
             try:
                 self.hardwareChanged.disconnect(dlg.refresh_devices)
+                self.updateDownloadProgress.disconnect(dlg._on_download_progress)
+                self.updateDownloadFinished.disconnect(dlg._on_download_finished)
             except Exception:
                 pass
 
@@ -1198,18 +1288,34 @@ class MainWindow(QMainWindow):
 
     def _pick_color(self, is_primary: bool) -> None:
         cur = self.active_profile.color if is_primary else self.active_profile.secondary_color
-        chosen = QColorDialog.getColor(QColor(cur[0], cur[1], cur[2]), self, "Pick RGB Color")
-        if chosen.isValid():
-            rgb = [chosen.red(), chosen.green(), chosen.blue()]
-            pri_lbl, sec_lbl = MODE_COLOR_LABELS.get(self.active_profile.mode, ("Primary", "Secondary"))
-            if is_primary:
-                self.active_profile.color = rgb
-                self._update_color_button(self.primary_btn, rgb, pri_lbl)
-                self._rebuild_profile_combo()
-            else:
-                self.active_profile.secondary_color = rgb
-                self._update_color_button(self.secondary_btn, rgb, sec_lbl)
-            save_config(self.cfg)
+        dlg = QColorDialog(QColor(cur[0], cur[1], cur[2]), self)
+        dlg.setWindowTitle("Pick RGB Color")
+        dlg.setOption(QColorDialog.DontUseNativeDialog, True)
+        bbox = dlg.findChild(QDialogButtonBox)
+        if bbox is not None:
+            ok_btn = bbox.button(QDialogButtonBox.Ok)
+            cancel_btn = bbox.button(QDialogButtonBox.Cancel)
+            if ok_btn is not None:
+                ok_btn.setObjectName("UpdateReadyBtn")
+                ok_btn.style().unpolish(ok_btn)
+                ok_btn.style().polish(ok_btn)
+            if cancel_btn is not None:
+                cancel_btn.setObjectName("DangerBtn")
+                cancel_btn.style().unpolish(cancel_btn)
+                cancel_btn.style().polish(cancel_btn)
+        if dlg.exec() == QDialog.Accepted:
+            chosen = dlg.selectedColor()
+            if chosen.isValid():
+                rgb = [chosen.red(), chosen.green(), chosen.blue()]
+                pri_lbl, sec_lbl = MODE_COLOR_LABELS.get(self.active_profile.mode, ("Primary", "Secondary"))
+                if is_primary:
+                    self.active_profile.color = rgb
+                    self._update_color_button(self.primary_btn, rgb, pri_lbl)
+                    self._rebuild_profile_combo()
+                else:
+                    self.active_profile.secondary_color = rgb
+                    self._update_color_button(self.secondary_btn, rgb, sec_lbl)
+                save_config(self.cfg)
 
     def _on_key_painted(self, key_name: str) -> None:
         p = self.active_profile

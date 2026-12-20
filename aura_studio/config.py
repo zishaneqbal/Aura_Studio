@@ -54,6 +54,12 @@ MODE_STYLE_OPTIONS: Dict[str, Tuple[str, ...]] = {
 }
 
 RELEASE_NOTES: Dict[str, List[str]] = {
+    "2.3.6": [
+        "Automatic Background Updates: New updates download quietly in the background, and the Settings icon turns green when a new update is ready to be installed.",
+        "Accurate CPU Load & Live Meter: System Health mode now reads your CPU usage reliably and displays a live progress meter across your keyboard.",
+        "Cleaner UI & Colorful Buttons: Hid the hex color codes from color buttons, gave Settings and Color Picker buttons matching colored glass styles, and fixed alignment in the What's New popup.",
+        "No More Accidental Spacebar Popups: Pressing the Spacebar after choosing a mode type or closing Settings no longer reopens menus or Settings.",
+    ],
     "2.3.5": [
         "Acer ALG Laptop Support: Added full RGB keyboard detection, brightness control, and numpad layout preview for Acer ALG laptops and Clevo-based systems.",
         "Smoother Laptop Sync: Improved background hardware communication so laptops controlled by built-in system drivers sync reliably, and automatically prompt Run as Admin if needed.",

@@ -108,6 +108,7 @@ class EffectEngine:
         self._music_wave: List[float] = [0.0] * 32
         self._wave_accum: float = 0.0
         self._smoothed_zone: RGB = (0, 212, 255)
+        self._health_frac: float = 0.0
         self._layout_id: str = "75%"
         self._active_rows: List[List[str]] = KEYBOARD_KEY_ROWS
         self._active_x_norm: Dict[str, float] = KEY_X_NORM
@@ -430,14 +431,34 @@ class EffectEngine:
         elif mode == "System Health":
             src = profile.health_source
             if src == "Battery":
-                pct = stats.battery_percent / 100.0
-                zone = lerp_rgb(secondary, primary, pct)
+                target_frac = max(0.0, min(1.0, stats.battery_percent / 100.0))
+                zone_raw = lerp_rgb(secondary, primary, target_frac)
             elif src == "CPU Load":
-                frac = min(1.0, stats.cpu_percent / 100.0)
-                zone = lerp_rgb(primary, secondary, frac)
+                target_frac = max(0.0, min(1.0, stats.cpu_percent / 100.0))
+                zone_raw = lerp_rgb(primary, secondary, target_frac)
             else:  # GPU Temp (40C cool -> 85C hot)
-                frac = max(0.0, min(1.0, (stats.gpu_temp - 40.0) / 45.0))
-                zone = lerp_rgb(primary, secondary, frac)
+                target_frac = max(0.0, min(1.0, (stats.gpu_temp - 40.0) / 45.0))
+                zone_raw = lerp_rgb(primary, secondary, target_frac)
+
+            alpha = min(1.0, max(0.08, dt * 4.5))
+            self._health_frac += (target_frac - self._health_frac) * alpha
+            zone = zone_raw
+
+            lvl = self._health_frac
+            dim_base = lerp_rgb((6, 10, 18), primary, 0.16)
+            for row in self._active_rows:
+                for key in row:
+                    if is_gap_token(key):
+                        continue
+                    kx = self._active_x_norm.get(key, 0.5)
+                    active_col = lerp_rgb(primary, secondary, min(1.0, kx * 1.15))
+                    if kx <= lvl:
+                        per_key[key] = active_col
+                    elif kx < lvl + 0.09:
+                        edge = 1.0 - (kx - lvl) / 0.09
+                        per_key[key] = lerp_rgb(dim_base, active_col, max(0.0, min(1.0, edge)))
+                    else:
+                        per_key[key] = dim_base
 
         elif mode == "Keystroke Reactive":
             eff_decay = max(180, int(profile.reactive_decay_ms * (1.5 - 0.7 * (speed_pct / 100.0))))

@@ -174,7 +174,7 @@ class TestCore(unittest.TestCase):
         win._on_mode_selected("Static")
         self.assertFalse(win.color_container.isHidden())
         self.assertTrue(win.secondary_btn.isHidden())
-        self.assertIn("Static Color:", win.primary_btn.text())
+        self.assertEqual(win.primary_btn.text(), "Static Color")
         self.assertTrue(win.speed_container.isHidden())
         self.assertFalse(win.dyn_panel.isHidden())
         self.assertFalse(win.mode_style_panel.isHidden())
@@ -182,7 +182,7 @@ class TestCore(unittest.TestCase):
         win._on_mode_selected("Breathing")
         self.assertFalse(win.color_container.isHidden())
         self.assertTrue(win.secondary_btn.isHidden())
-        self.assertIn("Breathing Color:", win.primary_btn.text())
+        self.assertEqual(win.primary_btn.text(), "Breathing Color")
         self.assertFalse(win.speed_container.isHidden())
         self.assertFalse(win.dyn_panel.isHidden())
 
@@ -216,32 +216,58 @@ class TestCore(unittest.TestCase):
         self.assertTrue(win.health_panel.isHidden())
         self.assertGreaterEqual(win.music_palette_combo.count(), 9)
 
-        dlg = SettingsDialog(config=cfg, controller=ctrl, parent=win)
+        # Verify Spacebar never opens mode type dropdown after selection
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
+
+        self.assertEqual(win.mode_style_combo.focusPolicy(), Qt.NoFocus)
+        self.assertEqual(win.settings_btn.focusPolicy(), Qt.NoFocus)
+        QTest.keyClick(win.mode_style_combo, Qt.Key_Space)
+        self.assertFalse(win.mode_style_combo.view().isVisible())
+
+        # Verify background update ready highlights settings button without update dot
+        from aura_studio.updater import UpdateCheckResult, parse_version_tuple
+
+        self.assertGreater(parse_version_tuple("2.3.0"), parse_version_tuple("2.2.0"))
+        avail = UpdateCheckResult(
+            available=True,
+            latest_version="9.9.9",
+            download_url="https://example.com/AuraStudio_Setup.exe",
+            asset_name="AuraStudio_Setup.exe",
+        )
+        win._available_update = avail
+        win._on_bg_download_finished(os.path.abspath(__file__), "")
+        self.assertEqual(win.settings_btn.objectName(), "UpdateIconBtn")
+        self.assertFalse(win._update_dot.isVisible())
+
+        dlg = SettingsDialog(
+            config=cfg,
+            controller=ctrl,
+            cached_update=avail,
+            downloaded_update_path=win._downloaded_update_path,
+            parent=win,
+        )
         self.assertGreaterEqual(dlg.fps_combo.findData(144), 0)
         self.assertTrue(dlg.screen_power_chk.isChecked())
         dlg.screen_power_chk.setChecked(False)
         self.assertFalse(cfg.follow_screen_power)
         dlg.screen_power_chk.setChecked(True)
         self.assertTrue(cfg.follow_screen_power)
-
-        # Verify GitHub update UI transitions: Available -> Download -> Install
-        from aura_studio.updater import UpdateCheckResult, parse_version_tuple
-
-        self.assertGreater(parse_version_tuple("2.3.0"), parse_version_tuple("2.2.0"))
-        dlg._on_update_checked(
-            UpdateCheckResult(
-                available=True,
-                latest_version="9.9.9",
-                download_url="https://example.com/AuraStudio_Setup.exe",
-                asset_name="AuraStudio_Setup.exe",
-            )
-        )
         self.assertTrue(dlg.check_update_btn.isHidden())
         self.assertFalse(dlg.update_action_btn.isHidden())
-        self.assertEqual(dlg.update_action_btn.text(), "Download Update")
+        self.assertEqual(dlg.update_action_btn.objectName(), "UpdateReadyBtn")
+        self.assertEqual(dlg.update_action_btn.text(), "Restart to update")
+
+        # Verify manual check -> downloading -> Restart to update transition
+        dlg._downloaded_update_path = None
+        dlg._on_update_checked(avail)
+        self.assertTrue(dlg.check_update_btn.isHidden())
+        self.assertFalse(dlg.update_action_btn.isHidden())
+        self.assertEqual(dlg.update_action_btn.text(), "Downloading...")
         dlg._on_download_finished(os.path.abspath(__file__), "")
         self.assertTrue(dlg.check_update_btn.isHidden())
-        self.assertEqual(dlg.update_action_btn.text(), "Install Update")
+        self.assertEqual(dlg.update_action_btn.objectName(), "UpdateReadyBtn")
+        self.assertEqual(dlg.update_action_btn.text(), "Restart to update")
         dlg.close()
 
         exited = []
@@ -439,6 +465,26 @@ class TestCore(unittest.TestCase):
         dchu_calls.clear()
         self.assertTrue(backend.set_brightness(3))
         self.assertEqual(dchu_calls, [(0x67, [0, 0, 1, 0xE0]), (0x67, [255, 0, 0, 0xF4])])
+
+
+    def test_system_health_cpu_load(self) -> None:
+        from aura_studio.sensors.system_stats import SystemStats, SystemStatsSensor
+
+        sensor = SystemStatsSensor(poll_interval=0.1)
+        sensor._poll_bg()
+        polled = sensor.get_stats()
+        self.assertGreaterEqual(polled.cpu_percent, 0.0)
+        self.assertLessEqual(polled.cpu_percent, 100.0)
+
+        engine = EffectEngine()
+        engine._health_frac = 0.75
+        engine.stats_sensor._stats = SystemStats(cpu_percent=75.0)
+        engine.stats_sensor._last_poll = 1e12
+        p_cpu = Profile(mode="System Health", health_source="CPU Load", color=[0, 255, 0], secondary_color=[255, 0, 0])
+        f_cpu = engine.compute_frame(p_cpu)
+        self.assertGreater(f_cpu.zone_color[0], 0)
+        self.assertIn("ESC", f_cpu.per_key_map)
+        self.assertNotEqual(f_cpu.per_key_map["ESC"], f_cpu.per_key_map["BACKSPACE"])
 
 
 if __name__ == "__main__":

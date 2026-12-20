@@ -264,6 +264,52 @@ QPushButton#IconBtn:hover {
     border: 1px solid rgba(147, 197, 253, 185);
 }
 
+/* Highlighted Settings Icon Button when downloaded update is ready */
+QPushButton#UpdateIconBtn {
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
+        stop:0 rgba(52, 211, 153, 215),
+        stop:0.5 rgba(16, 185, 129, 175),
+        stop:1 rgba(5, 150, 105, 190));
+    color: #FFFFFF;
+    border: 1px solid rgba(52, 211, 153, 220);
+    border-top: 1.5px solid rgba(167, 243, 208, 235);
+    border-bottom: 1px solid rgba(4, 120, 87, 165);
+    border-radius: 18px;
+    padding: 0px;
+    font-size: 16px;
+}
+
+QPushButton#UpdateIconBtn:hover {
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
+        stop:0 #6EE7B7,
+        stop:0.5 #10B981,
+        stop:1 #047857);
+    border: 1px solid rgba(167, 243, 208, 235);
+}
+
+/* Interactive Optical Emerald Green Action (matches DangerBtn glass aesthetic) */
+QPushButton#UpdateReadyBtn {
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
+        stop:0 rgba(16, 185, 129, 76),
+        stop:1 rgba(6, 78, 59, 155));
+    color: #6EE7B7;
+    border: 1px solid rgba(52, 211, 153, 130);
+    border-top: 1.5px solid rgba(167, 243, 208, 165);
+    font-weight: 600;
+}
+
+QPushButton#UpdateReadyBtn:hover {
+    background: rgba(16, 185, 129, 108);
+    border-color: #34D399;
+    color: #FFFFFF;
+}
+
+QPushButton#UpdateReadyBtn:disabled {
+    color: rgba(110, 231, 183, 135);
+    background: rgba(6, 78, 59, 95);
+    border: 1px solid rgba(52, 211, 153, 75);
+}
+
 /* Refractive Cobalt CTA (#2563EB) */
 QPushButton#AccentBtn {
     background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
@@ -308,6 +354,55 @@ QPushButton#DangerBtn {
 QPushButton#DangerBtn:hover {
     background: rgba(244, 63, 94, 95);
     border-color: #F43F5E;
+    color: #FFFFFF;
+}
+
+/* Colorful Optical Liquid Glass Action Buttons (Settings) */
+QPushButton#CyanGlassBtn {
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
+        stop:0 rgba(6, 182, 212, 74),
+        stop:1 rgba(14, 116, 144, 150));
+    color: #67E8F9;
+    border: 1px solid rgba(34, 211, 238, 125);
+    border-top: 1.5px solid rgba(165, 243, 252, 165);
+    font-weight: 600;
+}
+
+QPushButton#CyanGlassBtn:hover {
+    background: rgba(6, 182, 212, 105);
+    border-color: #22D3EE;
+    color: #FFFFFF;
+}
+
+QPushButton#VioletGlassBtn {
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
+        stop:0 rgba(139, 92, 246, 76),
+        stop:1 rgba(76, 29, 149, 155));
+    color: #DDD6FE;
+    border: 1px solid rgba(167, 139, 250, 125);
+    border-top: 1.5px solid rgba(221, 214, 254, 165);
+    font-weight: 600;
+}
+
+QPushButton#VioletGlassBtn:hover {
+    background: rgba(139, 92, 246, 108);
+    border-color: #A78BFA;
+    color: #FFFFFF;
+}
+
+QPushButton#BlueGlassBtn {
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
+        stop:0 rgba(59, 130, 246, 74),
+        stop:1 rgba(30, 58, 138, 155));
+    color: #93C5FD;
+    border: 1px solid rgba(96, 165, 250, 125);
+    border-top: 1.5px solid rgba(191, 219, 254, 165);
+    font-weight: 600;
+}
+
+QPushButton#BlueGlassBtn:hover {
+    background: rgba(59, 130, 246, 108);
+    border-color: #60A5FA;
     color: #FFFFFF;
 }
 

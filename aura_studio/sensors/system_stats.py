@@ -28,6 +28,11 @@ class SystemStatsSensor:
         self._lock = threading.Lock()
         self._stats = SystemStats()
         self._polling = False
+        try:
+            # Prime psutil baseline so the first poll reports real CPU usage instead of 0.0
+            psutil.cpu_percent(interval=None)
+        except Exception:
+            pass
 
     def get_stats(self) -> SystemStats:
         now = time.monotonic()
@@ -41,10 +46,16 @@ class SystemStatsSensor:
 
     def _poll_bg(self) -> None:
         try:
-            cpu = psutil.cpu_percent(interval=None)
-            batt = psutil.sensors_battery()
-            batt_pct = int(batt.percent) if batt else 100
-            plugged = bool(batt.power_plugged) if batt else True
+            try:
+                cpu = float(psutil.cpu_percent(interval=0.35))
+            except Exception:
+                cpu = 0.0
+            try:
+                batt = psutil.sensors_battery()
+                batt_pct = int(batt.percent) if batt else 100
+                plugged = bool(batt.power_plugged) if batt else True
+            except Exception:
+                batt_pct, plugged = 100, True
             gpu_temp, gpu_load = self._query_nvidia()
             with self._lock:
                 self._stats = SystemStats(
@@ -54,6 +65,7 @@ class SystemStatsSensor:
                     battery_percent=batt_pct,
                     power_plugged=plugged,
                 )
+            self._last_poll = time.monotonic()
         finally:
             self._polling = False
 

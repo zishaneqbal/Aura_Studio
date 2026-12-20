@@ -309,6 +309,7 @@ class UniversalLaptopBackend:
                 self._dchu_dll = dll
                 self._dchu_set = fn
                 self._dchu_path = path
+                self._last_error = ""
                 self.backend_name = "Acer ALG / Insyde DCHU" if "acer" in self.manufacturer.lower() else "Insyde DCHU"
                 return True
             except Exception as exc:
