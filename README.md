@@ -7,7 +7,7 @@
 
 [![Version](https://img.shields.io/badge/Version-v2.3.6-00D2FF?style=for-the-badge)](https://github.com/zishaneqbal/Aura_Studio/releases/latest)
 [![Platform](https://img.shields.io/badge/Platform-Windows%2010%20%2F%2011-00D2FF?style=for-the-badge&logo=windows11&logoColor=white)](https://github.com/zishaneqbal/Aura_Studio)
-[![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?style=for-the-badge&logo=python&logoColor=white)](https://python.org)
+[![Python](https://img.shields.io/badge/Python-3.13%2B-3776AB?style=for-the-badge&logo=python&logoColor=white)](https://python.org)
 [![UI](https://img.shields.io/badge/UI-PySide6%20Liquid%20Glass-7C5CFF?style=for-the-badge)](https://doc.qt.io/qtforpython-6/)
 [![Hardware](https://img.shields.io/badge/Hardware-Direct%20HID%20%26%20WMI-00E676?style=for-the-badge)](#universal-hardware-support)
 
