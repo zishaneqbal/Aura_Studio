@@ -1,10 +1,12 @@
 """Fast screen color sampling for Screen Ambilight mode using mss + numpy."""
 
 import colorsys
+import time
 
 import numpy as np
 
 RGB = tuple[int, int, int]
+
 
 class ScreenAmbilightSensor:
     """Samples the primary monitor at high speed with exponential smoothing."""
@@ -12,6 +14,7 @@ class ScreenAmbilightSensor:
     def __init__(self) -> None:
         self._sct = None
         self._smoothed: tuple[float, float, float] = (0.0, 212.0, 255.0)
+        self._last_grab: float = 0.0
 
     def _ensure_sct(self) -> bool:
         if self._sct is not None:
@@ -25,8 +28,12 @@ class ScreenAmbilightSensor:
             return False
 
     def sample(self, smoothing: float = 0.25) -> RGB:
+        now = time.monotonic()
+        if (now - self._last_grab) < 0.032:
+            return (int(self._smoothed[0]), int(self._smoothed[1]), int(self._smoothed[2]))
         if not self._ensure_sct():
             return (0, 212, 255)
+        self._last_grab = now
         try:
             monitor = self._sct.monitors[1]
             shot = self._sct.grab(monitor)

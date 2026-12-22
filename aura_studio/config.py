@@ -51,6 +51,12 @@ MODE_STYLE_OPTIONS: dict[str, tuple[str, ...]] = {
 }
 
 RELEASE_NOTES: dict[str, list[str]] = {
+    "2.3.7": [
+        "Mice Ignored: Connected mice (USB, 2.4GHz, or Bluetooth) are no longer detected as keyboards.",
+        "Glass Popups & Delete Confirm: Added a confirmation box before deleting a profile and updated all popups and tooltips to match the app's glass look.",
+        "Cleaner Alignment: Reorganized Settings, centered the Settings gear and profile buttons, and blocked accidental mouse-wheel dropdown switches.",
+        "Lower CPU & Battery Use: Lighter background updates in Static, Ambilight, and minimized states.",
+    ],
     "2.3.6": [
         "Automatic Background Updates: New updates download quietly in the background, and the Settings icon turns green when a new update is ready to be installed.",
         "Accurate CPU Load & Live Meter: System Health mode now reads your CPU usage reliably and displays a live progress meter across your keyboard.",

@@ -13,12 +13,12 @@ from PySide6.QtWidgets import (
     QComboBox,
     QDialog,
     QFrame,
+    QGridLayout,
     QHBoxLayout,
     QLabel,
     QListView,
     QListWidget,
     QListWidgetItem,
-    QMessageBox,
     QPushButton,
     QVBoxLayout,
     QWidget,
@@ -40,7 +40,7 @@ from aura_studio.updater import (
     launch_update_installer,
 )
 
-from .theme import apply_expo_reveal, create_aura_logo_icon, get_aura_qss
+from .theme import LiquidComboBox, apply_expo_reveal, create_aura_logo_icon, get_aura_qss, show_glass_message
 
 class SettingsDialog(QDialog):
     """Modal dialog for Devices, Hardware Plugins, and App Settings."""
@@ -151,7 +151,7 @@ class SettingsDialog(QDialog):
 
         tgt_row = QHBoxLayout()
         tgt_row.addWidget(QLabel("Output Target:"))
-        self.target_combo = QComboBox()
+        self.target_combo = LiquidComboBox()
         self.target_combo.addItem("All Devices (Built-in + External)", "all")
         self.target_combo.addItem("External RGB Keyboards Only", "external")
         self.target_combo.addItem("Built-in Laptop Only", "builtin")
@@ -222,7 +222,7 @@ class SettingsDialog(QDialog):
         card.setObjectName("SubCard")
         c_lay = QVBoxLayout(card)
         c_lay.setContentsMargins(16, 14, 16, 14)
-        c_lay.setSpacing(12)
+        c_lay.setSpacing(10)
 
         hdr = QLabel(f"APPLICATION & STARTUP (v{APP_VERSION})")
         hdr.setObjectName("SectionHeader")
@@ -248,22 +248,34 @@ class SettingsDialog(QDialog):
         self.screen_power_chk.toggled.connect(self._on_screen_power_toggled)
         c_lay.addWidget(self.screen_power_chk)
 
-        fps_row = QHBoxLayout()
-        fps_row.addWidget(QLabel("Effect Refresh Rate:"))
-        self.fps_combo = QComboBox()
+        sep1 = QFrame()
+        sep1.setFixedHeight(1)
+        sep1.setStyleSheet("background: rgba(255, 255, 255, 22); border: none;")
+        c_lay.addSpacing(2)
+        c_lay.addWidget(sep1)
+        c_lay.addSpacing(2)
+
+        disp_hdr = QLabel("DISPLAY & PERFORMANCE")
+        disp_hdr.setObjectName("SectionHeader")
+        c_lay.addWidget(disp_hdr)
+
+        grid = QGridLayout()
+        grid.setHorizontalSpacing(14)
+        grid.setVerticalSpacing(10)
+        grid.setColumnStretch(1, 1)
+
+        grid.addWidget(QLabel("Effect Refresh Rate:"), 0, 0)
+        self.fps_combo = LiquidComboBox()
         for fps in (20, 30, 60, 120, 144):
             self.fps_combo.addItem(f"{fps} Hz", fps)
         f_idx = self.fps_combo.findData(self.cfg.fps_limit)
         if f_idx >= 0:
             self.fps_combo.setCurrentIndex(f_idx)
         self.fps_combo.currentIndexChanged.connect(self._on_fps_combo_changed)
-        fps_row.addWidget(self.fps_combo)
-        fps_row.addStretch()
-        c_lay.addLayout(fps_row)
+        grid.addWidget(self.fps_combo, 0, 1)
 
-        layout_row = QHBoxLayout()
-        layout_row.addWidget(QLabel("Preview Keyboard Layout:"))
-        self.layout_combo = QComboBox()
+        grid.addWidget(QLabel("Preview Keyboard Layout:"), 1, 0)
+        self.layout_combo = LiquidComboBox()
         self.layout_combo.addItem("Auto-Detect (Recommended)", "Auto")
         for lid, lbl in (
             ("60%", "60% Mini (61-Key)"),
@@ -277,10 +289,22 @@ class SettingsDialog(QDialog):
         l_idx = max(0, self.layout_combo.findData(self.cfg.preview_layout))
         self.layout_combo.setCurrentIndex(l_idx)
         self.layout_combo.currentIndexChanged.connect(self._on_layout_combo_changed)
-        layout_row.addWidget(self.layout_combo, 1)
-        c_lay.addLayout(layout_row)
+        grid.addWidget(self.layout_combo, 1, 1)
+        c_lay.addLayout(grid)
+
+        sep2 = QFrame()
+        sep2.setFixedHeight(1)
+        sep2.setStyleSheet("background: rgba(255, 255, 255, 22); border: none;")
+        c_lay.addSpacing(2)
+        c_lay.addWidget(sep2)
+        c_lay.addSpacing(2)
+
+        upd_hdr = QLabel("SOFTWARE UPDATES")
+        upd_hdr.setObjectName("SectionHeader")
+        c_lay.addWidget(upd_hdr)
 
         upd_row = QHBoxLayout()
+        upd_row.setSpacing(12)
         self.check_update_btn = QPushButton("Check for Updates")
         self.check_update_btn.setObjectName("BlueGlassBtn")
         self.check_update_btn.clicked.connect(self._on_check_updates_clicked)
@@ -303,6 +327,10 @@ class SettingsDialog(QDialog):
         if self.controller.asus.connected:
             self.builtin_lbl.setText(
                 f"Built-in Backlight: Connected ({self.controller.asus.backend_name})"
+            )
+        elif self.controller.asus.needs_admin:
+            self.builtin_lbl.setText(
+                "Built-in Backlight: Elevation needed (click 'Run as Admin' on main window)"
             )
         else:
             self.builtin_lbl.setText(
@@ -349,18 +377,17 @@ class SettingsDialog(QDialog):
             self._on_status_changed()
 
     def _show_report_issue_popup(self, udev, message: str) -> None:
-        box = QMessageBox(self)
-        box.setWindowTitle("Compatible Plugin Not Available")
-        box.setIcon(QMessageBox.Icon.Warning)
-        box.setText(message)
-        box.setInformativeText(
-            f"Device: {udev.name} ({udev.vid:04X}:{udev.pid:04X}) via {udev.transport}.\n"
-            "Click 'Report Issue on GitHub' to request compatible support on the Aura Studio repo."
+        confirmed = show_glass_message(
+            parent=self,
+            title="Compatible Plugin Not Available",
+            subtitle=f"{udev.name} ({udev.vid:04X}:{udev.pid:04X}) via {udev.transport}",
+            message=f"{message}\n\nClick 'Report Issue on GitHub' to request compatible support on the Aura Studio repo.",
+            tone="warning",
+            confirm_text="Report Issue on GitHub",
+            confirm_role="AccentBtn",
+            cancel_text="Close",
         )
-        rep_btn = box.addButton("Report Issue on GitHub", QMessageBox.ButtonRole.AcceptRole)
-        box.addButton("Close", QMessageBox.ButtonRole.RejectRole)
-        box.exec()
-        if box.clickedButton() == rep_btn:
+        if confirmed:
             webbrowser.open(build_github_issue_url(udev.vid, udev.pid, udev.name, udev.transport))
 
     def _prompt_unsupported_device_dialog(self) -> None:
@@ -369,25 +396,28 @@ class SettingsDialog(QDialog):
             return
         udev = unsupported[0]
         if has_curated_plugin(udev.vid, udev.pid):
-            box = QMessageBox(self)
-            box.setWindowTitle("Compatible Hardware Plugin Available")
-            box.setIcon(QMessageBox.Icon.Information)
-            box.setText(
-                f"Detected {udev.name} ({udev.vid:04X}:{udev.pid:04X}) via {udev.transport}."
+            confirmed = show_glass_message(
+                parent=self,
+                title="Compatible Hardware Plugin Available",
+                subtitle=f"{udev.name} ({udev.vid:04X}:{udev.pid:04X}) via {udev.transport}",
+                message="An exact compatible RGB plugin is available for this keyboard.\nClick 'Download Plugin' to install it.",
+                tone="info",
+                confirm_text="Download Plugin",
+                confirm_role="VioletGlassBtn",
+                cancel_text="Later",
             )
-            box.setInformativeText(
-                "An exact compatible RGB plugin is available for this keyboard.\n"
-                "Click 'Download Plugin' to install it."
-            )
-            dl_btn = box.addButton("Download Plugin", QMessageBox.ButtonRole.AcceptRole)
-            box.addButton("Later", QMessageBox.ButtonRole.RejectRole)
-            box.exec()
-            if box.clickedButton() == dl_btn:
+            if confirmed:
                 ok, msg = download_plugin_for_device(udev.vid, udev.pid, udev.name)
                 if ok:
                     self.controller.scan_direct_hid()
                     self.refresh_devices()
-                    QMessageBox.information(self, "Aura Studio Plugins", msg)
+                    show_glass_message(
+                        self,
+                        "Plugin Installed",
+                        msg,
+                        tone="success",
+                        confirm_role="UpdateReadyBtn",
+                    )
                 else:
                     self._show_report_issue_popup(udev, msg)
         else:
@@ -411,7 +441,13 @@ class SettingsDialog(QDialog):
         self.controller.scan_direct_hid()
         self.refresh_devices()
         if installed_msgs:
-            QMessageBox.information(self, "Aura Studio Plugins", "\n".join(installed_msgs))
+            show_glass_message(
+                self,
+                "Aura Studio Plugins",
+                "\n".join(installed_msgs),
+                tone="success",
+                confirm_role="UpdateReadyBtn",
+            )
         for udev, msg in missing_devs[:1]:
             self._show_report_issue_popup(udev, msg)
 
@@ -468,7 +504,13 @@ class SettingsDialog(QDialog):
             lines.append(f"HID Scan Error: {exc}")
 
         QApplication.clipboard().setText("\n".join(lines))
-        QMessageBox.information(self, "Diagnostics Copied", "Hardware diagnostics copied to clipboard.")
+        show_glass_message(
+            self,
+            "Diagnostics Copied",
+            "Hardware diagnostics have been copied to your clipboard.",
+            tone="success",
+            confirm_role="UpdateReadyBtn",
+        )
 
     def _on_device_item_toggled(self, item: QListWidgetItem) -> None:
         dev_name = item.data(Qt.ItemDataRole.UserRole)

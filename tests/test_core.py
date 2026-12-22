@@ -269,6 +269,20 @@ class TestCore(unittest.TestCase):
         self.assertEqual(dlg.update_action_btn.text(), "Restart to update")
         dlg.close()
 
+        # Verify profile delete confirmation dialog (Cancel rejects, Delete accepts)
+        from PySide6.QtWidgets import QDialog, QPushButton
+
+        del_dlg = win._build_delete_profile_dialog("Gaming")
+        del_btns = {b.text(): b for b in del_dlg.findChildren(QPushButton)}
+        self.assertIn("Cancel", del_btns)
+        self.assertIn("Delete", del_btns)
+        self.assertEqual(del_btns["Delete"].objectName(), "DangerBtn")
+        del_btns["Cancel"].click()
+        self.assertEqual(del_dlg.result(), int(QDialog.DialogCode.Rejected))
+        del_btns["Delete"].click()
+        self.assertEqual(del_dlg.result(), int(QDialog.DialogCode.Accepted))
+        del_dlg.close()
+
         exited = []
         win._on_exit_requested = lambda: exited.append(True)
         cfg.minimize_to_tray = True
@@ -483,6 +497,28 @@ class TestCore(unittest.TestCase):
         self.assertGreater(f_cpu.zone_color[0], 0)
         self.assertIn("ESC", f_cpu.per_key_map)
         self.assertNotEqual(f_cpu.per_key_map["ESC"], f_cpu.per_key_map["BACKSPACE"])
+
+    def test_mouse_devices_ignored_across_all_transports(self) -> None:
+        from unittest.mock import patch
+        from aura_studio.hardware.direct_hid import DirectHidManager, list_all_input_keyboards
+
+        fake_devs = [
+            {"vendor_id": 0x1EA7, "product_id": 0x0066, "usage_page": 0x01, "usage": 0x02, "product_string": "2.4G Mouse", "manufacturer_string": "", "path": b"m1", "bus_type": 0},
+            {"vendor_id": 0x1EA7, "product_id": 0x0066, "usage_page": 0x01, "usage": 0x06, "product_string": "2.4G Mouse", "manufacturer_string": "", "path": b"m2", "bus_type": 0},
+            {"vendor_id": 0x1EA7, "product_id": 0x0066, "usage_page": 0xFFB5, "usage": 0x01, "product_string": "2.4G Mouse", "manufacturer_string": "", "path": b"m3", "bus_type": 0},
+            {"vendor_id": 0x046D, "product_id": 0xB023, "usage_page": 0x01, "usage": 0x02, "product_string": "MX Master 3", "manufacturer_string": "Logitech", "path": b"bthledevice_m", "bus_type": 2},
+            {"vendor_id": 0x046D, "product_id": 0xB023, "usage_page": 0x01, "usage": 0x06, "product_string": "MX Master 3", "manufacturer_string": "Logitech", "path": b"bthledevice_k", "bus_type": 2},
+            {"vendor_id": 0x046D, "product_id": 0xB023, "usage_page": 0xFF43, "usage": 0x02, "product_string": "MX Master 3", "manufacturer_string": "Logitech", "path": b"bthledevice_v", "bus_type": 2},
+            {"vendor_id": 0x258A, "product_id": 0x010C, "usage_page": 0x01, "usage": 0x06, "product_string": "Hydra 10", "manufacturer_string": "BY Tech", "path": b"kb1", "bus_type": 0},
+        ]
+        with patch("hid.enumerate", return_value=fake_devs):
+            kbs = list_all_input_keyboards()
+            self.assertEqual(kbs, [("BY Tech Hydra 10", "USB")])
+
+            mgr = DirectHidManager()
+            mgr.scan()
+            self.assertEqual([(u.vid, u.pid) for u in mgr.unsupported_keyboards], [(0x258A, 0x010C)])
+
 
 if __name__ == "__main__":
     unittest.main()

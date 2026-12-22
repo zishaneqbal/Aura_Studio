@@ -12,21 +12,17 @@ from collections.abc import Callable
 
 import psutil
 
-from PySide6.QtCore import QPointF, Qt, QTimer, Signal
+from PySide6.QtCore import QPointF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QIcon, QPainter, QPixmap, QRadialGradient
 from PySide6.QtWidgets import (
     QApplication,
     QColorDialog,
-    QComboBox,
     QDialog,
     QDialogButtonBox,
     QFrame,
     QHBoxLayout,
-    QInputDialog,
     QLabel,
-    QListView,
     QMainWindow,
-    QMessageBox,
     QProgressBar,
     QPushButton,
     QScrollArea,
@@ -56,11 +52,16 @@ from aura_studio.updater import UpdateCheckResult, check_for_updates
 from .keyboard_widget import KeyboardWidget
 from .settings_dialog import SettingsDialog
 from .theme import (
+    LiquidComboBox,
     OpticalSlider,
     apply_expo_reveal,
+    build_glass_message_dialog,
     create_aura_logo_icon,
     create_aura_logo_pixmap,
+    create_gear_icon,
     get_aura_qss,
+    prompt_glass_text,
+    show_glass_message,
 )
 
 QUICK_PRESETS = [
@@ -171,60 +172,6 @@ class LiquidBackdrop(QWidget):
         painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
         painter.drawPixmap(self.rect(), self._cache)
 
-class LiquidComboBox(QComboBox):
-    """Liquid-glass QComboBox that ignores Spacebar/single-key pops and supports Alt+Letter jumps."""
-
-    def __init__(self, parent=None) -> None:
-        super().__init__(parent)
-        self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        self.activated.connect(lambda _idx: self.clearFocus())
-        try:
-            view = self.view()
-            if isinstance(view, QListView):
-                view.setSpacing(2)
-        except Exception:
-            pass
-
-    def showPopup(self) -> None:
-        try:
-            self.view().window().setFixedWidth(self.width())
-        except Exception:
-            pass
-        super().showPopup()
-
-    def hidePopup(self) -> None:
-        super().hidePopup()
-        self.clearFocus()
-
-    def keyPressEvent(self, event) -> None:
-        key = event.key()
-        if key == Qt.Key.Key_Space:
-            event.ignore()
-            return
-        if key in (
-            Qt.Key.Key_Up, Qt.Key.Key_Down, Qt.Key.Key_PageUp, Qt.Key.Key_PageDown,
-            Qt.Key.Key_Home, Qt.Key.Key_End, Qt.Key.Key_Return, Qt.Key.Key_Enter,
-            Qt.Key.Key_Escape, Qt.Key.Key_Tab, Qt.Key.Key_Backtab,
-        ):
-            super().keyPressEvent(event)
-            return
-
-        txt = (event.text() or "").strip()
-        mods = event.modifiers()
-        # Block plain unmodified single-letter presses; allow Alt/Ctrl/Meta + first letter
-        if txt and len(txt) == 1 and txt.isalnum():
-            if mods & (Qt.KeyboardModifier.AltModifier | Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.MetaModifier):
-                ch = txt.lower()
-                cur = self.currentIndex()
-                count = self.count()
-                for offset in range(1, count + 1):
-                    idx = (cur + offset) % count
-                    if self.itemText(idx).lower().startswith(ch):
-                        self.setCurrentIndex(idx)
-                        break
-            event.accept()
-            return
-        super().keyPressEvent(event)
 
 class MainWindow(QMainWindow):
     """Primary UI for Aura Studio - Universal RGB & Lighting Controller."""
@@ -285,6 +232,8 @@ class MainWindow(QMainWindow):
         self._downloading_update: bool = False
         self._update_download_pct: int = 0
         self._last_swatch_palette: tuple = ()
+        self._last_stats_text: str = ""
+        self._last_hw_frame_sig: tuple | None = None
 
         self.controller.set_device_target(self.cfg.device_target)
         self.controller.set_disabled_devices(self.cfg.disabled_devices)
@@ -300,11 +249,11 @@ class MainWindow(QMainWindow):
         self.updateDownloadFinished.connect(self._on_bg_download_finished)
         self._trigger_hardware_discovery()
 
-        interval_ms = max(6, int(1000 / max(10, self.cfg.fps_limit)))
         self._timer = QTimer(self)
         self._timer.setTimerType(Qt.TimerType.PreciseTimer)
         self._timer.timeout.connect(self._on_tick)
-        self._timer.start(interval_ms)
+        self._sync_timer_interval()
+        self._timer.start()
 
         self._disable_windows_power_throttling()
         self._register_display_power_notification()
@@ -378,8 +327,10 @@ class MainWindow(QMainWindow):
         self.admin_btn.setVisible(needs_admin and not is_admin())
         header.addWidget(self.admin_btn)
 
-        self.settings_btn = QPushButton("⚙")
+        self.settings_btn = QPushButton()
         self.settings_btn.setObjectName("IconBtn")
+        self.settings_btn.setIcon(create_gear_icon(32))
+        self.settings_btn.setIconSize(QSize(18, 18))
         self.settings_btn.setFixedSize(36, 36)
         self.settings_btn.setToolTip("Devices, External Keyboards & Settings")
         self.settings_btn.clicked.connect(self._on_open_settings)
@@ -418,6 +369,7 @@ class MainWindow(QMainWindow):
 
         prof_btns = QHBoxLayout()
         prof_btns.setSpacing(4)
+        self.del_profile_btn: QPushButton | None = None
         for txt, tip, slot, obj in [
             ("+", "New profile", self._on_add_profile, None),
             ("Dup", "Duplicate profile", self._on_duplicate_profile, None),
@@ -426,11 +378,13 @@ class MainWindow(QMainWindow):
         ]:
             b = QPushButton(txt)
             b.setToolTip(tip)
-            b.setMinimumHeight(26)
-            b.setStyleSheet("padding: 3px 8px; font-size: 11px; border-radius: 13px;")
+            b.setFixedHeight(28)
+            b.setStyleSheet("padding: 0px 8px; font-size: 11px; border-radius: 14px;")
             if obj:
                 b.setObjectName(obj)
             b.clicked.connect(slot)
+            if txt == "Del":
+                self.del_profile_btn = b
             prof_btns.addWidget(b)
         side_lay.addLayout(prof_btns)
 
@@ -578,10 +532,11 @@ class MainWindow(QMainWindow):
         for pname, prgb in QUICK_PRESETS:
             dot = QPushButton()
             dot.setFixedSize(22, 22)
+            dot.setCursor(Qt.CursorShape.PointingHandCursor)
             dot.setToolTip(f"Set Primary to {pname}")
             dot.setStyleSheet(
-                f"background-color: rgb({prgb[0]},{prgb[1]},{prgb[2]}); "
-                "border-radius: 11px; border: 2px solid rgba(255,255,255,50); padding: 0px;"
+                f"QPushButton {{ background-color: rgb({prgb[0]},{prgb[1]},{prgb[2]}); "
+                "border-radius: 11px; border: 2px solid rgba(255,255,255,50); padding: 0px; }"
             )
             dot.clicked.connect(lambda checked=False, col=prgb: self._apply_preset_color(col))
             preset_row.addWidget(dot)
@@ -759,6 +714,13 @@ class MainWindow(QMainWindow):
         self.profile_combo.setCurrentText(self.cfg.active_profile)
         self.profile_combo.blockSignals(False)
 
+        if self.del_profile_btn is not None:
+            can_del = len(self.cfg.profiles) > 1
+            self.del_profile_btn.setEnabled(can_del)
+            self.del_profile_btn.setToolTip(
+                "Delete profile" if can_del else "At least one profile is required"
+            )
+
         if self._on_profiles_changed:
             self._on_profiles_changed(list(self.cfg.profiles.keys()))
 
@@ -854,8 +816,8 @@ class MainWindow(QMainWindow):
         btn.setText(label)
         btn.setToolTip(f"{label} ({hx})")
         btn.setStyleSheet(
-            f"background-color: {hx}; color: {fg}; border: 1px solid rgba(255,255,255,70); "
-            "border-top: 1.5px solid rgba(255,255,255,145); border-radius: 17px; font-weight: 700;"
+            f"QPushButton {{ background-color: {hx}; color: {fg}; border: 1px solid rgba(255,255,255,70); "
+            "border-top: 1.5px solid rgba(255,255,255,145); border-radius: 17px; font-weight: 700; }"
         )
 
     def _update_preview_hint(self) -> None:
@@ -1087,8 +1049,8 @@ class MainWindow(QMainWindow):
         p = self.active_profile
         frame = self.engine.compute_frame(p)
 
-        # Skip UI rendering when minimized to tray to save CPU/GPU power
-        if not self.isHidden():
+        # Skip UI rendering when hidden or minimized to save CPU/GPU power
+        if not self.isHidden() and not self.isMinimized():
             now = time.monotonic()
             # Adaptive battery-aware refresh: cap to ~25 FPS on battery to save power
             if (now - self._last_power_check) >= 5.0:
@@ -1098,8 +1060,7 @@ class MainWindow(QMainWindow):
                     on_bat = bool(batt and not batt.power_plugged)
                     if on_bat != self._on_battery:
                         self._on_battery = on_bat
-                        base_ms = max(6, int(1000 / max(10, self.cfg.fps_limit)))
-                        self._timer.setInterval(max(40, base_ms) if on_bat else base_ms)
+                        self._sync_timer_interval()
                 except Exception:
                     pass
 
@@ -1115,14 +1076,19 @@ class MainWindow(QMainWindow):
 
             if p.mode == "Music Rhythm" and frame.audio:
                 for bar, val in zip(self._audio_bars, frame.audio.bands):
-                    bar.setValue(int(min(100, val * 100)))
+                    pct = int(min(100, val * 100))
+                    if bar.value() != pct:
+                        bar.setValue(pct)
 
             if p.mode == "System Health" and frame.stats:
                 st = frame.stats
                 plug = "AC" if st.power_plugged else "Bat"
-                self.stats_lbl.setText(
+                stats_txt = (
                     f"CPU: {st.cpu_percent:.0f}%  |  GPU: {st.gpu_temp}°C ({st.gpu_load}%)  |  {plug}: {st.battery_percent}%"
                 )
+                if stats_txt != self._last_stats_text:
+                    self._last_stats_text = stats_txt
+                    self.stats_lbl.setText(stats_txt)
 
             if p.mode == "Wallpaper Sync":
                 pal_key = tuple(frame.wallpaper_palette[:4])
@@ -1139,13 +1105,17 @@ class MainWindow(QMainWindow):
         has_external = bool(self.controller.direct_hid.devices)
         if self.controller.asus.needs_admin and not is_admin() and not self.admin_btn.isVisible():
             self.admin_btn.setVisible(True)
-        flat = self.engine.frame_to_flat_list(frame) if has_external else None
-        self.controller.submit_frame(
-            frame.zone_color,
-            per_key_colors=flat,
-            per_key_map=frame.per_key_map if has_external else None,
-            brightness=p.brightness,
-        )
+        pk_sig = tuple(sorted(frame.per_key_map.items())) if has_external else ()
+        hw_sig = (frame.zone_color, p.brightness, pk_sig)
+        if hw_sig != self._last_hw_frame_sig:
+            self._last_hw_frame_sig = hw_sig
+            flat = self.engine.frame_to_flat_list(frame) if has_external else None
+            self.controller.submit_frame(
+                frame.zone_color,
+                per_key_colors=flat,
+                per_key_map=frame.per_key_map if has_external else None,
+                brightness=p.brightness,
+            )
 
     # --- Slots ---
 
@@ -1182,13 +1152,29 @@ class MainWindow(QMainWindow):
             except Exception:
                 pass
 
+    def _sync_timer_interval(self) -> None:
+        if not hasattr(self, "_timer"):
+            return
+        mode = self.active_profile.mode
+        base_ms = max(6, int(1000 / max(10, self.cfg.fps_limit)))
+        if mode == "Static":
+            ms = 100 if self._on_battery else 65
+        elif mode in ("System Health", "Wallpaper Sync"):
+            ms = 55 if self._on_battery else 35
+        else:
+            ms = max(40, base_ms) if self._on_battery else base_ms
+        self._timer.setInterval(ms)
+
     def _update_fps(self, fps: int) -> None:
-        self._timer.setInterval(max(6, int(1000 / max(10, fps))))
+        self._sync_timer_interval()
 
     def _on_mode_selected(self, mode: str) -> None:
         self.active_profile.mode = mode
         save_config(self.cfg)
+        self._last_hw_frame_sig = None
         self._load_profile_into_ui(self.active_profile)
+        self._sync_timer_interval()
+        QTimer.singleShot(0, self._on_tick)
 
     def _on_profile_changed(self, name: str) -> None:
         if name in self.cfg.profiles:
@@ -1200,12 +1186,17 @@ class MainWindow(QMainWindow):
         self._on_profile_changed(name)
 
     def _on_add_profile(self) -> None:
-        name, ok = QInputDialog.getText(self, "New Profile", "Profile name:")
+        name, ok = prompt_glass_text(self, "New Profile", "Profile name:", confirm_text="Create")
         name = name.strip()
         if not ok or not name:
             return
         if name in self.cfg.profiles:
-            QMessageBox.warning(self, "Exists", f"Profile '{name}' already exists.")
+            show_glass_message(
+                self,
+                "Profile Exists",
+                f"A profile named '{name}' already exists.",
+                tone="warning",
+            )
             return
         cur = self.active_profile
         self.cfg.profiles[name] = Profile(
@@ -1250,14 +1241,19 @@ class MainWindow(QMainWindow):
 
     def _on_rename_profile(self) -> None:
         old_name = self.cfg.active_profile
-        new_name, ok = QInputDialog.getText(
-            self, "Rename Profile", "New profile name:", text=old_name
+        new_name, ok = prompt_glass_text(
+            self, "Rename Profile", "New profile name:", text=old_name, confirm_text="Rename"
         )
         new_name = new_name.strip()
         if not ok or not new_name or new_name == old_name:
             return
         if new_name in self.cfg.profiles:
-            QMessageBox.warning(self, "Exists", f"Profile '{new_name}' already exists.")
+            show_glass_message(
+                self,
+                "Profile Exists",
+                f"A profile named '{new_name}' already exists.",
+                tone="warning",
+            )
             return
         prof = self.cfg.profiles.pop(old_name)
         prof.name = new_name
@@ -1267,11 +1263,32 @@ class MainWindow(QMainWindow):
         self._rebuild_profile_combo()
         self._load_profile_into_ui(self.active_profile)
 
+    def _build_delete_profile_dialog(self, profile_name: str) -> QDialog:
+        """Build a Dark Optical Liquid Glass confirmation dialog before deleting a profile."""
+        return build_glass_message_dialog(
+            parent=self,
+            title="Delete Profile",
+            subtitle=f"Confirm removal of '{profile_name}'",
+            message=f"Are you sure you want to permanently delete \"{profile_name}\"?\nThis action cannot be undone.",
+            tone="danger",
+            confirm_text="Delete",
+            confirm_role="DangerBtn",
+            cancel_text="Cancel",
+        )
+
     def _on_delete_profile(self) -> None:
         if len(self.cfg.profiles) <= 1:
-            QMessageBox.information(self, "Profile", "At least one profile is required.")
+            show_glass_message(
+                self,
+                "Profile Required",
+                "At least one profile is required.",
+                tone="info",
+            )
             return
         cur_name = self.cfg.active_profile
+        dlg = self._build_delete_profile_dialog(cur_name)
+        if dlg.exec() != QDialog.DialogCode.Accepted:
+            return
         del self.cfg.profiles[cur_name]
         next_name = next(iter(self.cfg.profiles))
         self.cfg.active_profile = next_name

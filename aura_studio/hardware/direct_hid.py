@@ -87,6 +87,36 @@ def detect_transport(info: dict) -> str:
         return "2.4GHz"
     return "USB"
 
+def _is_mouse_name(name: str) -> bool:
+    low = (name or "").lower()
+    if "keyboard" in low:
+        return False
+    return any(tok in low for tok in ("mouse", "trackball"))
+
+
+def _collect_mouse_vid_pids(all_devs: list[dict]) -> set[tuple[int, int]]:
+    """Identify (vid, pid) pairs belonging to mice (USB, 2.4GHz dongle, or Bluetooth)."""
+    mouse_vps: set[tuple[int, int]] = set()
+    for info in all_devs:
+        up = int(info.get("usage_page", 0))
+        usage = int(info.get("usage", 0))
+        prod = (info.get("product_string") or "").strip()
+        vid = int(info.get("vendor_id", 0))
+        pid = int(info.get("product_id", 0))
+        if (up == 0x01 and usage == 0x02 and "keyboard" not in prod.lower()) or _is_mouse_name(prod):
+            mouse_vps.add((vid, pid))
+    return mouse_vps
+
+
+def _is_mouse_entry(info: dict, mouse_vps: set[tuple[int, int]]) -> bool:
+    vid = int(info.get("vendor_id", 0))
+    pid = int(info.get("product_id", 0))
+    prod = (info.get("product_string") or "").strip()
+    if _is_mouse_name(prod):
+        return True
+    return (vid, pid) in mouse_vps and "keyboard" not in prod.lower()
+
+
 def list_all_input_keyboards() -> list[tuple[str, str]]:
     """Return deduplicated list of (display_name, transport) for all connected keyboards (USB, 2.4GHz, BT)."""
     found: list[tuple[str, str]] = []
@@ -94,7 +124,11 @@ def list_all_input_keyboards() -> list[tuple[str, str]]:
     try:
         import hid  # type: ignore
 
-        for info in hid.enumerate():
+        all_devs = list(hid.enumerate())
+        mouse_vps = _collect_mouse_vid_pids(all_devs)
+        for info in all_devs:
+            if _is_mouse_entry(info, mouse_vps):
+                continue
             up = int(info.get("usage_page", 0))
             usage = int(info.get("usage", 0))
             # Generic Desktop Keyboard (0x01:0x06) or LampArray (0x59) or QMK/VIA (0xFF60)
@@ -164,11 +198,14 @@ class DirectHidManager:
         seen_input_kbs: dict[tuple[int, int], UnsupportedDevice] = {}
 
         try:
-            all_devs = hid.enumerate()
+            all_devs = list(hid.enumerate())
         except Exception:
             return self.devices
 
+        mouse_vps = _collect_mouse_vid_pids(all_devs)
         for info in all_devs:
+            if _is_mouse_entry(info, mouse_vps):
+                continue
             vid = int(info.get("vendor_id", 0))
             pid = int(info.get("product_id", 0))
             up = int(info.get("usage_page", 0))

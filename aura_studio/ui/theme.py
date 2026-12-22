@@ -5,7 +5,7 @@ from pathlib import Path
 
 from PySide6.QtCore import QEasingCurve, QPointF, QPropertyAnimation, QRectF, Qt
 from PySide6.QtGui import QColor, QIcon, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap, QRadialGradient
-from PySide6.QtWidgets import QSlider
+from PySide6.QtWidgets import QComboBox, QListView, QSlider
 
 def _ensure_check_icon_path() -> str:
     """Create a crisp 32x32 checkmark PNG in temp dir for QCheckBox::indicator:checked."""
@@ -520,6 +520,23 @@ QComboBox QAbstractItemView::item:hover:!selected {
     color: #FFFFFF;
 }
 
+/* Recessed Optical Glass Text Input (.optical-glass-input) */
+QLineEdit#OpticalInput {
+    background: rgba(16, 19, 29, 225);
+    color: #F5F6FA;
+    border: 1px solid rgba(255, 255, 255, 36);
+    border-top: 1px solid rgba(0, 0, 0, 140);
+    border-bottom: 1.5px solid rgba(255, 255, 255, 58);
+    border-radius: 12px;
+    padding: 8px 12px;
+    selection-background-color: #2563EB;
+}
+
+QLineEdit#OpticalInput:focus {
+    border: 1px solid rgba(59, 130, 246, 165);
+    border-bottom: 1.5px solid rgba(147, 197, 253, 195);
+}
+
 QMenu {
     background-color: #111624;
     background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
@@ -530,6 +547,15 @@ QMenu {
     border-top: 1.5px solid rgba(255, 255, 255, 115);
     border-radius: 10px;
     padding: 5px;
+}
+
+QToolTip {
+    background-color: #111624;
+    color: #F5F6FA;
+    border: 1px solid rgba(147, 197, 253, 125);
+    border-radius: 8px;
+    padding: 5px 9px;
+    font-size: 11px;
 }
 
 QMenu::item {
@@ -763,3 +789,295 @@ class OpticalSlider(QSlider):
         p.setPen(QPen(QColor("#93C5FD" if self._hovered else "#FFFFFF"), 1.4))
         p.drawEllipse(QPointF(cx, cy), r, r)
         p.end()
+
+
+def create_gear_icon(size: int = 36, color: str = "#F5F6FA") -> QIcon:
+    """Render a crisp, symmetrically centered vector gear icon for the Settings button."""
+    import math
+
+    pm = QPixmap(size, size)
+    pm.fill(QColor(0, 0, 0, 0))
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+
+    cx = size * 0.5
+    cy = size * 0.5
+    outer_r = size * 0.41
+    inner_r = size * 0.30
+    hole_r = size * 0.14
+    teeth = 8
+
+    path = QPainterPath()
+    steps = teeth * 4
+    for i in range(steps):
+        ang = (2.0 * math.pi * i) / steps - math.pi / 2.0
+        slot = i % 4
+        r = outer_r if slot in (0, 1) else inner_r
+        # Slight angular taper on each tooth
+        taper = 0.03 if slot == 0 else (-0.03 if slot == 1 else 0.0)
+        x = cx + r * math.cos(ang + taper)
+        y = cy + r * math.sin(ang + taper)
+        if i == 0:
+            path.moveTo(x, y)
+        else:
+            path.lineTo(x, y)
+    path.closeSubpath()
+
+    hole = QPainterPath()
+    hole.addEllipse(QPointF(cx, cy), hole_r, hole_r)
+    path = path.subtracted(hole)
+
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(QColor(color))
+    p.drawPath(path)
+    p.end()
+    return QIcon(pm)
+
+
+_GLASS_TONES = {
+    "info": ("i", "rgba(59, 130, 246, 54)", "#93C5FD", "rgba(96, 165, 250, 155)"),
+    "success": ("✓", "rgba(16, 185, 129, 54)", "#6EE7B7", "rgba(52, 211, 153, 155)"),
+    "warning": ("!", "rgba(245, 158, 11, 52)", "#FCD34D", "rgba(251, 191, 36, 155)"),
+    "danger": ("!", "rgba(244, 63, 94, 48)", "#FDA4AF", "rgba(244, 63, 94, 145)"),
+}
+
+
+def build_glass_message_dialog(
+    parent,
+    title: str,
+    message: str,
+    subtitle: str = "",
+    tone: str = "info",
+    confirm_text: str = "OK",
+    confirm_role: str = "AccentBtn",
+    cancel_text: str | None = None,
+):
+    """Build a Dark Optical Liquid Glass modal dialog for confirmations and alerts."""
+    from PySide6.QtWidgets import QDialog, QFrame, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout
+
+    glyph, bg_rgba, fg_hex, border_rgba = _GLASS_TONES.get(tone, _GLASS_TONES["info"])
+
+    dlg = QDialog(parent)
+    dlg.setWindowTitle(title)
+    dlg.setWindowIcon(create_aura_logo_icon(32))
+    dlg.setMinimumWidth(420)
+    dlg.setStyleSheet(get_aura_qss())
+
+    lay = QVBoxLayout(dlg)
+    lay.setContentsMargins(20, 18, 20, 16)
+    lay.setSpacing(12)
+
+    hdr = QHBoxLayout()
+    hdr.setSpacing(12)
+    badge = QLabel(glyph)
+    badge.setFixedSize(36, 36)
+    badge.setAlignment(Qt.AlignmentFlag.AlignCenter)
+    badge.setStyleSheet(
+        f"background: {bg_rgba}; color: {fg_hex}; "
+        f"border: 1px solid {border_rgba}; border-radius: 18px; "
+        "font-size: 16px; font-weight: 800;"
+    )
+    hdr.addWidget(badge, 0, Qt.AlignmentFlag.AlignVCenter)
+
+    title_col = QVBoxLayout()
+    title_col.setContentsMargins(0, 0, 0, 0)
+    title_col.setSpacing(2)
+    t_lbl = QLabel(title)
+    t_lbl.setObjectName("Title")
+    t_lbl.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
+    title_col.addWidget(t_lbl)
+    if subtitle:
+        s_lbl = QLabel(subtitle)
+        s_lbl.setObjectName("Subtitle")
+        s_lbl.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
+        title_col.addWidget(s_lbl)
+    hdr.addLayout(title_col)
+    hdr.addStretch()
+    lay.addLayout(hdr)
+
+    card = QFrame()
+    card.setObjectName("SubCard")
+    c_lay = QVBoxLayout(card)
+    c_lay.setContentsMargins(14, 12, 14, 12)
+    msg_lbl = QLabel(message)
+    msg_lbl.setWordWrap(True)
+    msg_lbl.setStyleSheet("color: #DCE4F2; font-size: 12px;")
+    c_lay.addWidget(msg_lbl)
+    lay.addWidget(card, 1)
+
+    foot = QHBoxLayout()
+    foot.setSpacing(10)
+    foot.addStretch()
+    if cancel_text:
+        cancel_btn = QPushButton(cancel_text)
+        cancel_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        cancel_btn.clicked.connect(dlg.reject)
+        foot.addWidget(cancel_btn)
+    confirm_btn = QPushButton(confirm_text)
+    if confirm_role:
+        confirm_btn.setObjectName(confirm_role)
+    confirm_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+    confirm_btn.clicked.connect(dlg.accept)
+    if tone == "danger" and cancel_text and cancel_btn is not None:
+        cancel_btn.setDefault(True)
+    else:
+        confirm_btn.setDefault(True)
+    foot.addWidget(confirm_btn)
+    lay.addLayout(foot)
+
+    apply_expo_reveal(dlg, duration_ms=260)
+    return dlg
+
+
+def show_glass_message(
+    parent,
+    title: str,
+    message: str,
+    subtitle: str = "",
+    tone: str = "info",
+    confirm_text: str = "OK",
+    confirm_role: str = "AccentBtn",
+    cancel_text: str | None = None,
+) -> bool:
+    """Display a Dark Optical Liquid Glass modal and return True if confirmed."""
+    from PySide6.QtWidgets import QDialog
+
+    dlg = build_glass_message_dialog(
+        parent=parent,
+        title=title,
+        message=message,
+        subtitle=subtitle,
+        tone=tone,
+        confirm_text=confirm_text,
+        confirm_role=confirm_role,
+        cancel_text=cancel_text,
+    )
+    return dlg.exec() == QDialog.DialogCode.Accepted
+
+
+def prompt_glass_text(
+    parent,
+    title: str,
+    label: str,
+    text: str = "",
+    confirm_text: str = "Save",
+) -> tuple[str, bool]:
+    """Display a Dark Optical Liquid Glass text prompt modal and return (value, accepted)."""
+    from PySide6.QtWidgets import QDialog, QFrame, QHBoxLayout, QLabel, QLineEdit, QPushButton, QSizePolicy, QVBoxLayout
+
+    dlg = QDialog(parent)
+    dlg.setWindowTitle(title)
+    dlg.setWindowIcon(create_aura_logo_icon(32))
+    dlg.setMinimumWidth(400)
+    dlg.setStyleSheet(get_aura_qss())
+
+    lay = QVBoxLayout(dlg)
+    lay.setContentsMargins(20, 18, 20, 16)
+    lay.setSpacing(12)
+
+    hdr = QHBoxLayout()
+    hdr.setSpacing(12)
+    logo = QLabel()
+    logo.setFixedSize(36, 36)
+    logo.setAlignment(Qt.AlignmentFlag.AlignCenter)
+    logo.setPixmap(create_aura_logo_pixmap(34))
+    hdr.addWidget(logo, 0, Qt.AlignmentFlag.AlignVCenter)
+
+    t_lbl = QLabel(title)
+    t_lbl.setObjectName("Title")
+    t_lbl.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
+    hdr.addWidget(t_lbl, 0, Qt.AlignmentFlag.AlignVCenter)
+    hdr.addStretch()
+    lay.addLayout(hdr)
+
+    card = QFrame()
+    card.setObjectName("SubCard")
+    c_lay = QVBoxLayout(card)
+    c_lay.setContentsMargins(14, 12, 14, 12)
+    c_lay.setSpacing(8)
+    lbl = QLabel(label)
+    lbl.setStyleSheet("color: #C6CBD6; font-size: 12px;")
+    edit = QLineEdit(text)
+    edit.setObjectName("OpticalInput")
+    edit.selectAll()
+    edit.returnPressed.connect(dlg.accept)
+    c_lay.addWidget(lbl)
+    c_lay.addWidget(edit)
+    lay.addWidget(card, 1)
+
+    foot = QHBoxLayout()
+    foot.setSpacing(10)
+    foot.addStretch()
+    cancel_btn = QPushButton("Cancel")
+    cancel_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+    cancel_btn.clicked.connect(dlg.reject)
+    ok_btn = QPushButton(confirm_text)
+    ok_btn.setObjectName("AccentBtn")
+    ok_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+    ok_btn.clicked.connect(dlg.accept)
+    foot.addWidget(cancel_btn)
+    foot.addWidget(ok_btn)
+    lay.addLayout(foot)
+
+    apply_expo_reveal(dlg, duration_ms=260)
+    edit.setFocus()
+    accepted = dlg.exec() == QDialog.DialogCode.Accepted
+    return edit.text(), accepted
+
+
+class LiquidComboBox(QComboBox):
+    """Liquid-glass QComboBox that ignores Spacebar/wheel changes and supports Alt+Letter jumps."""
+
+    def __init__(self, parent=None) -> None:
+        super().__init__(parent)
+        self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.activated.connect(lambda _idx: self.clearFocus())
+        try:
+            view = self.view()
+            if isinstance(view, QListView):
+                view.setSpacing(2)
+        except Exception:
+            pass
+
+    def showPopup(self) -> None:
+        try:
+            self.view().window().setFixedWidth(self.width())
+        except Exception:
+            pass
+        super().showPopup()
+
+    def hidePopup(self) -> None:
+        super().hidePopup()
+        self.clearFocus()
+
+    def wheelEvent(self, event) -> None:
+        event.ignore()
+
+    def keyPressEvent(self, event) -> None:
+        key = event.key()
+        if key == Qt.Key.Key_Space:
+            event.ignore()
+            return
+        if key in (
+            Qt.Key.Key_Up, Qt.Key.Key_Down, Qt.Key.Key_PageUp, Qt.Key.Key_PageDown,
+            Qt.Key.Key_Home, Qt.Key.Key_End, Qt.Key.Key_Return, Qt.Key.Key_Enter,
+            Qt.Key.Key_Escape, Qt.Key.Key_Tab, Qt.Key.Key_Backtab,
+        ):
+            super().keyPressEvent(event)
+            return
+
+        txt = (event.text() or "").strip()
+        mods = event.modifiers()
+        if txt and len(txt) == 1 and txt.isalnum():
+            if mods & (Qt.KeyboardModifier.AltModifier | Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.MetaModifier):
+                ch = txt.lower()
+                cur = self.currentIndex()
+                count = self.count()
+                for offset in range(1, count + 1):
+                    idx = (cur + offset) % count
+                    if self.itemText(idx).lower().startswith(ch):
+                        self.setCurrentIndex(idx)
+                        break
+            event.accept()
+            return
+        super().keyPressEvent(event)

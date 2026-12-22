@@ -5,7 +5,7 @@ from collections.abc import Callable
 from PySide6.QtGui import QAction, QColor, QIcon
 from PySide6.QtWidgets import QMenu, QSystemTrayIcon
 
-from .theme import create_aura_logo_icon
+from .theme import create_aura_logo_icon, get_aura_qss
 
 def create_tray_icon_pixmap(color: QColor = QColor("#00D2FF")) -> QIcon:
     return create_aura_logo_icon(32)
@@ -31,6 +31,7 @@ class AuraTrayIcon(QSystemTrayIcon):
         self._on_exit = on_exit
 
         self._menu = QMenu()
+        self._menu.setStyleSheet(get_aura_qss())
         self.activated.connect(self._on_activated)
         self.rebuild_menu(profiles)
         self.setContextMenu(self._menu)
