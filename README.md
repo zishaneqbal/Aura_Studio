@@ -78,7 +78,7 @@ OEM lighting suites are often heavy, slow, and locked to a single brand. **Aura 
 
 ### Option 1: Install on Windows (Recommended)
 1. **[Download AuraStudio_Setup.exe](https://github.com/zishaneqbal/Aura_Studio/releases/latest/download/AuraStudio_Setup.exe)** *(or from [GitHub Releases](https://github.com/zishaneqbal/Aura_Studio/releases/latest))*.
-2. Run the installer (creates Desktop & Start Menu shortcuts, optional Windows Auto-Start, and Add/Remove Programs uninstaller).
+2. Run the standard Windows Setup Wizard, accept the MIT License Agreement, and choose your install folder & options (Desktop/Start Menu shortcuts, optional Windows Auto-Start, and Add/Remove Programs uninstaller).
 
 ### Option 2: Portable App
 - **[Download AuraStudio.exe](https://github.com/zishaneqbal/Aura_Studio/releases/latest/download/AuraStudio.exe)** and run it directly - no installation required.

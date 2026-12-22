@@ -5,7 +5,7 @@ a = Analysis(
     ['C:/Users/zishan/Desktop/Keyboard/win software/installer_app.py'],
     pathex=['C:/Users/zishan/Desktop/Keyboard'],
     binaries=[],
-    datas=[('C:/Users/zishan/Desktop/Keyboard/win software/dist/AuraStudio.exe', '.'), ('C:/Users/zishan/Desktop/Keyboard/win software/assets/aura_studio.ico', '.')],
+    datas=[('C:/Users/zishan/Desktop/Keyboard/win software/dist/AuraStudio.exe', '.'), ('C:/Users/zishan/Desktop/Keyboard/win software/assets/aura_studio.ico', '.'), ('C:/Users/zishan/Desktop/Keyboard/LICENSE', '.')],
     hiddenimports=['win32com.client', 'pythoncom'],
     hookspath=[],
     hooksconfig={},

@@ -79,6 +79,7 @@ def build_setup_exe() -> None:
         "--paths", str(PROJ_ROOT),
         "--add-data", f"{app_exe};.",
         "--add-data", f"{ICO_PATH};.",
+        "--add-data", f"{PROJ_ROOT / 'LICENSE'};.",
         "--hidden-import", "win32com.client",
         "--hidden-import", "pythoncom",
         str(ROOT / "installer_app.py"),

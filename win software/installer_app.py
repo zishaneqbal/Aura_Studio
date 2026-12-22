@@ -1,4 +1,4 @@
-"""Modern Liquid Glass Windows Installer & Uninstaller for Aura Studio."""
+"""Standard Windows Setup Wizard & Uninstaller for Aura Studio."""
 
 import ctypes
 import json
@@ -9,24 +9,32 @@ import sys
 import winreg
 from pathlib import Path
 
-from PySide6.QtCore import QTimer
+from PySide6.QtCore import Qt, QTimer
+from PySide6.QtGui import QFont
 from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
-    QDialog,
     QFileDialog,
-    QFrame,
     QHBoxLayout,
     QLabel,
     QLineEdit,
     QMessageBox,
+    QPlainTextEdit,
     QProgressBar,
     QPushButton,
+    QRadioButton,
     QVBoxLayout,
+    QWizard,
+    QWizardPage,
 )
 
+if not getattr(sys, "frozen", False):
+    _proj_root = str(Path(__file__).resolve().parent.parent)
+    if _proj_root not in sys.path:
+        sys.path.insert(0, _proj_root)
+
 from aura_studio import __version__ as APP_VERSION
-from aura_studio.ui.theme import create_aura_logo_icon, create_aura_logo_pixmap, get_aura_qss
+from aura_studio.ui.theme import create_aura_logo_icon, create_aura_logo_pixmap
 
 APP_NAME = "Aura Studio"
 PUBLISHER = "Aura Studio"
@@ -153,114 +161,114 @@ def _run_uninstall() -> None:
     app = QApplication.instance() or QApplication(sys.argv)
     QMessageBox.information(None, APP_NAME, "Aura Studio has been uninstalled.")
 
-class InstallerDialog(QDialog):
-    """Modern dark-glass installer window for Aura Studio."""
+DEFAULT_MIT_LICENSE = """MIT License
+
+Copyright (c) 2026 Mohammad Zishan Eqbal
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE."""
+
+
+def _format_license_paragraphs(raw_text: str) -> str:
+    """Unwrap hard line breaks inside paragraphs so QPlainTextEdit wraps cleanly."""
+    normalized = raw_text.replace("\r\n", "\n").strip()
+    paragraphs = [
+        " ".join(line.strip() for line in para.splitlines() if line.strip())
+        for para in normalized.split("\n\n")
+    ]
+    return "\n\n".join(p for p in paragraphs if p)
+
+
+def _load_license_text() -> str:
+    for candidate in (
+        _resource_path("LICENSE"),
+        Path(__file__).resolve().parent.parent / "LICENSE",
+    ):
+        if candidate.is_file():
+            try:
+                return _format_license_paragraphs(candidate.read_text(encoding="utf-8"))
+            except Exception:
+                pass
+    return _format_license_paragraphs(DEFAULT_MIT_LICENSE)
+
+
+class LicensePage(QWizardPage):
+    """Standard MIT License Agreement page requiring explicit acceptance."""
 
     def __init__(self) -> None:
         super().__init__()
-        self.setWindowTitle("Aura Studio Setup")
-        self.setWindowIcon(create_aura_logo_icon(40))
-        self.setFixedSize(560, 460)
-        self.setStyleSheet(get_aura_qss())
+        self.setTitle("License Agreement")
+        self.setSubTitle("Please read the following important information before continuing.")
 
-        self._build_ui()
+        lay = QVBoxLayout(self)
+        lay.setSpacing(10)
 
-    def _build_ui(self) -> None:
-        root = QVBoxLayout(self)
-        root.setContentsMargins(22, 20, 22, 18)
-        root.setSpacing(14)
+        prompt = QLabel(
+            "Please read the following License Agreement. You must accept the terms of "
+            "this agreement before continuing with the installation."
+        )
+        prompt.setWordWrap(True)
+        lay.addWidget(prompt)
 
-        # Header with Logo
-        hdr = QHBoxLayout()
-        hdr.setSpacing(12)
-        logo = QLabel()
-        logo.setPixmap(create_aura_logo_pixmap(44))
-        hdr.addWidget(logo)
+        self.license_view = QPlainTextEdit()
+        self.license_view.setReadOnly(True)
+        self.license_view.setFont(QFont("Segoe UI", 9))
+        self.license_view.document().setDocumentMargin(10)
+        self.license_view.setPlainText(_load_license_text())
+        lay.addWidget(self.license_view, 1)
 
-        title_col = QVBoxLayout()
-        title_col.setSpacing(2)
-        t_lbl = QLabel("AURA STUDIO SETUP")
-        t_lbl.setObjectName("Title")
-        s_lbl = QLabel(f"Version {APP_VERSION}  -  Universal RGB & External Keyboard Studio")
-        s_lbl.setObjectName("Subtitle")
-        title_col.addWidget(t_lbl)
-        title_col.addWidget(s_lbl)
-        hdr.addLayout(title_col)
-        hdr.addStretch()
-        root.addLayout(hdr)
+        self.accept_radio = QRadioButton("I accept the agreement")
+        self.decline_radio = QRadioButton("I do not accept the agreement")
+        self.decline_radio.setChecked(True)
+        self.accept_radio.toggled.connect(self.completeChanged)
+        lay.addWidget(self.accept_radio)
+        lay.addWidget(self.decline_radio)
 
-        # Install Location Card
-        loc_card = QFrame()
-        loc_card.setObjectName("SubCard")
-        loc_lay = QVBoxLayout(loc_card)
-        loc_lay.setContentsMargins(14, 12, 14, 12)
-        loc_lay.setSpacing(8)
+    def isComplete(self) -> bool:
+        return self.accept_radio.isChecked()
 
-        loc_hdr = QLabel("INSTALL LOCATION")
-        loc_hdr.setObjectName("SectionHeader")
-        loc_lay.addWidget(loc_hdr)
 
-        path_row = QHBoxLayout()
+class DestinationPage(QWizardPage):
+    """Standard install folder selection page."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.setTitle("Select Destination Location")
+        self.setSubTitle(f"Where should {APP_NAME} be installed?")
+
+        lay = QVBoxLayout(self)
+        lay.setSpacing(10)
+
+        info = QLabel(
+            f"Setup will install {APP_NAME} into the following folder.\n\n"
+            "To continue, click Next. If you would like to select a different folder, click Browse."
+        )
+        info.setWordWrap(True)
+        lay.addWidget(info)
+
+        row = QHBoxLayout()
         self.path_edit = QLineEdit(str(DEFAULT_INSTALL_DIR))
         browse_btn = QPushButton("Browse...")
         browse_btn.clicked.connect(self._browse_dir)
-        path_row.addWidget(self.path_edit, 1)
-        path_row.addWidget(browse_btn)
-        loc_lay.addLayout(path_row)
-        root.addWidget(loc_card)
-
-        # Installation Options Card (all ticked by default)
-        opt_card = QFrame()
-        opt_card.setObjectName("SubCard")
-        opt_lay = QVBoxLayout(opt_card)
-        opt_lay.setContentsMargins(14, 12, 14, 12)
-        opt_lay.setSpacing(9)
-
-        opt_hdr = QLabel("INSTALLATION OPTIONS")
-        opt_hdr.setObjectName("SectionHeader")
-        opt_lay.addWidget(opt_hdr)
-
-        self.desktop_chk = QCheckBox("Create Desktop shortcut")
-        self.start_chk = QCheckBox("Create Start Menu shortcut")
-        self.autostart_chk = QCheckBox("Start Aura Studio automatically with Windows")
-        self.launch_chk = QCheckBox("Launch Aura Studio after installation")
-
-        for chk in (
-            self.desktop_chk,
-            self.start_chk,
-            self.autostart_chk,
-            self.launch_chk,
-        ):
-            chk.setChecked(True)
-            opt_lay.addWidget(chk)
-
-        root.addWidget(opt_card)
-
-        # Progress bar
-        self.progress = QProgressBar()
-        self.progress.setRange(0, 100)
-        self.progress.setValue(0)
-        self.progress.setTextVisible(False)
-        self.progress.setFixedHeight(8)
-        root.addWidget(self.progress)
-
-        # Action Buttons
-        btns = QHBoxLayout()
-        self.status_lbl = QLabel("Ready to install")
-        self.status_lbl.setStyleSheet("color:#8E9EBC; font-size:12px;")
-        btns.addWidget(self.status_lbl)
-        btns.addStretch()
-
-        cancel_btn = QPushButton("Cancel")
-        cancel_btn.clicked.connect(self.reject)
-        btns.addWidget(cancel_btn)
-
-        self.install_btn = QPushButton("Install Now")
-        self.install_btn.setObjectName("AccentBtn")
-        self.install_btn.setMinimumWidth(120)
-        self.install_btn.clicked.connect(self._start_install)
-        btns.addWidget(self.install_btn)
-        root.addLayout(btns)
+        row.addWidget(self.path_edit, 1)
+        row.addWidget(browse_btn)
+        lay.addLayout(row)
+        lay.addStretch()
 
     def _browse_dir(self) -> None:
         chosen = QFileDialog.getExistingDirectory(
@@ -272,20 +280,75 @@ class InstallerDialog(QDialog):
                 p = p / "Aura Studio"
             self.path_edit.setText(str(p))
 
-    def _start_install(self) -> None:
-        self.install_btn.setEnabled(False)
-        self.status_lbl.setText("Installing Aura Studio...")
-        self.progress.setValue(25)
+
+class TasksPage(QWizardPage):
+    """Standard additional installation tasks page."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.setTitle("Select Additional Tasks")
+        self.setSubTitle("Which additional tasks should be performed?")
+
+        lay = QVBoxLayout(self)
+        lay.setSpacing(10)
+
+        info = QLabel(
+            f"Select the additional tasks you would like Setup to perform while installing {APP_NAME}, "
+            "then click Next."
+        )
+        info.setWordWrap(True)
+        lay.addWidget(info)
+
+        self.desktop_chk = QCheckBox("Create a desktop shortcut")
+        self.desktop_chk.setChecked(True)
+        self.start_chk = QCheckBox("Create a Start Menu shortcut")
+        self.start_chk.setChecked(True)
+        self.autostart_chk = QCheckBox("Start Aura Studio automatically with Windows")
+        self.autostart_chk.setChecked(True)
+        lay.addWidget(self.desktop_chk)
+        lay.addWidget(self.start_chk)
+        lay.addWidget(self.autostart_chk)
+        lay.addStretch()
+
+
+class InstallPage(QWizardPage):
+    """Standard installation progress page."""
+
+    def __init__(self, wizard: "SetupWizard") -> None:
+        super().__init__()
+        self._wizard = wizard
+        self._done = False
+        self.setTitle("Installing")
+        self.setSubTitle(f"Please wait while Setup installs {APP_NAME} on your computer.")
+
+        lay = QVBoxLayout(self)
+        lay.setSpacing(10)
+
+        self.status_lbl = QLabel(f"Preparing to install {APP_NAME}...")
+        self.progress = QProgressBar()
+        self.progress.setRange(0, 100)
+        self.progress.setValue(0)
+        lay.addWidget(self.status_lbl)
+        lay.addWidget(self.progress)
+        lay.addStretch()
+
+    def isComplete(self) -> bool:
+        return self._done
+
+    def initializePage(self) -> None:
+        self._done = False
+        self.completeChanged.emit()
+        self.progress.setValue(20)
+        self.status_lbl.setText(f"Installing {APP_NAME}...")
         QTimer.singleShot(80, self._perform_install)
 
     def _perform_install(self) -> None:
         src_exe = _resource_path("AuraStudio.exe")
         if not src_exe.exists():
             QMessageBox.critical(self, "Error", f"Bundled AuraStudio.exe not found at {src_exe}")
-            self.install_btn.setEnabled(True)
             return
 
-        install_dir = Path(self.path_edit.text().strip() or str(DEFAULT_INSTALL_DIR))
+        install_dir = Path(self._wizard.dest_page.path_edit.text().strip() or str(DEFAULT_INSTALL_DIR))
 
         try:
             subprocess.run(
@@ -314,11 +377,11 @@ class InstallerDialog(QDialog):
             shutil.copy2(sys.executable, uninstaller_exe)
 
         self.progress.setValue(75)
-        if self.desktop_chk.isChecked():
+        if self._wizard.tasks_page.desktop_chk.isChecked():
             desktop_lnk = Path(os.environ.get("USERPROFILE", Path.home())) / "Desktop" / "Aura Studio.lnk"
             _create_shortcut(desktop_lnk, dest_exe, icon_target, install_dir)
 
-        if self.start_chk.isChecked():
+        if self._wizard.tasks_page.start_chk.isChecked():
             start_lnk = (
                 Path(os.environ.get("APPDATA", Path.home()))
                 / "Microsoft"
@@ -341,20 +404,108 @@ class InstallerDialog(QDialog):
         if taskbar_lnk.exists():
             _create_shortcut(taskbar_lnk, dest_exe, icon_target, install_dir)
 
-        auto_start = self.autostart_chk.isChecked()
+        auto_start = self._wizard.tasks_page.autostart_chk.isChecked()
         _set_autostart(dest_exe, auto_start)
         _write_initial_prefs(auto_start=auto_start)
         _register_uninstall(dest_exe, uninstaller_exe)
         _refresh_shell_icons()
 
+        self._wizard.installed_exe = dest_exe
+        self._wizard.installed_dir = install_dir
         self.progress.setValue(100)
-        self.status_lbl.setText("Installation complete!")
+        self.status_lbl.setText("Installation complete.")
+        self._done = True
+        self.completeChanged.emit()
+        self._wizard.next()
 
-        if self.launch_chk.isChecked():
-            subprocess.Popen([str(dest_exe)], cwd=str(install_dir))
 
-        QMessageBox.information(self, "Aura Studio Setup", "Aura Studio has been installed successfully!")
-        self.accept()
+class FinishPage(QWizardPage):
+    """Standard Setup completion page."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.setTitle(f"Completing the {APP_NAME} Setup Wizard")
+        self.setSubTitle(f"Setup has finished installing {APP_NAME} on your computer.")
+
+        lay = QVBoxLayout(self)
+        lay.setSpacing(12)
+
+        info = QLabel("Click Finish to exit Setup.")
+        info.setWordWrap(True)
+        lay.addWidget(info)
+
+        self.launch_chk = QCheckBox(f"Launch {APP_NAME}")
+        self.launch_chk.setChecked(True)
+        lay.addWidget(self.launch_chk)
+        lay.addStretch()
+
+
+class SetupWizard(QWizard):
+    """Default Windows-style Setup Wizard with MIT License Agreement."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.setWindowTitle(f"Setup - {APP_NAME} version {APP_VERSION}")
+        self.setWindowIcon(create_aura_logo_icon(32))
+        self.setWizardStyle(QWizard.WizardStyle.ModernStyle)
+        self.setPixmap(QWizard.WizardPixmap.LogoPixmap, create_aura_logo_pixmap(44))
+        self.setOption(QWizard.WizardOption.NoBackButtonOnStartPage, True)
+        self.resize(560, 420)
+
+        self.installed_exe: Path | None = None
+        self.installed_dir: Path | None = None
+
+        self.license_page = LicensePage()
+        self.dest_page = DestinationPage()
+        self.tasks_page = TasksPage()
+        self.install_page = InstallPage(self)
+        self.finish_page = FinishPage()
+
+        self.addPage(self.license_page)
+        self.addPage(self.dest_page)
+        self.addPage(self.tasks_page)
+        self.addPage(self.install_page)
+        self.addPage(self.finish_page)
+
+        self._header_aligned = False
+        self.accepted.connect(self._on_finished)
+
+    def showEvent(self, event) -> None:  # type: ignore[override]
+        super().showEvent(event)
+        if not self._header_aligned:
+            self._header_aligned = True
+            self._align_header()
+
+    def _align_header(self) -> None:
+        """Left-align title & subtitle in QWizard ModernStyle header and center the logo."""
+        from PySide6.QtWidgets import QGridLayout
+
+        for lbl in self.findChildren(QLabel):
+            if lbl.text() == self.license_page.title():
+                header = lbl.parentWidget()
+                if header is None or not isinstance(header.layout(), QGridLayout):
+                    return
+                grid = header.layout()
+                # Move subtitle label from col 2 to col 1 (matching title) and center logo
+                if grid.count() >= 3:
+                    sub_item = grid.itemAt(1)
+                    logo_item = grid.itemAt(2)
+                    if sub_item and sub_item.widget():
+                        sub_w = sub_item.widget()
+                        grid.removeWidget(sub_w)
+                        grid.addWidget(sub_w, 4, 1, 1, 2)
+                    if logo_item and logo_item.widget():
+                        logo_item.setAlignment(Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignRight)
+                break
+
+    def _on_finished(self) -> None:
+        if (
+            self.finish_page.launch_chk.isChecked()
+            and self.installed_exe is not None
+            and self.installed_exe.exists()
+            and self.installed_dir is not None
+        ):
+            subprocess.Popen([str(self.installed_exe)], cwd=str(self.installed_dir))
 
 def _run_silent_update() -> None:
     """Silently update an existing Aura Studio installation and relaunch it."""
@@ -422,11 +573,15 @@ def main() -> int:
         _run_silent_update()
         return 0
     app = QApplication(sys.argv)
+    try:
+        app.setStyle("windowsvista")
+    except Exception:
+        pass
     app.setWindowIcon(create_aura_logo_icon())
     if "--uninstall" in sys.argv:
         _run_uninstall()
         return 0
-    dlg = InstallerDialog()
+    dlg = SetupWizard()
     dlg.show()
     return app.exec()
 
