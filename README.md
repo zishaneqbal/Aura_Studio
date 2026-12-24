@@ -1,21 +1,23 @@
 <div align="center">
 
-# <img src="./win%20software/assets/aura_studio.png" width="36" height="36" align="absmiddle" alt="Aura Studio Icon" /> AURA STUDIO
+# <img src="./win%20software/assets/aura_studio.png" width="38" height="38" align="absmiddle" alt="Aura Studio Icon" />&nbsp; AURA STUDIO
 
 **Modern Liquid Glass RGB & Ambilight Studio for Windows 10 / 11**  
 *Control your laptop keyboard and external RGB keyboards in one lightweight app - no heavy OEM bloatware or third-party servers required.*
 
-[![Version](https://img.shields.io/badge/Version-v2.3.7-00D2FF?style=for-the-badge)](https://github.com/zishaneqbal/Aura_Studio/releases/latest)
-[![Platform](https://img.shields.io/badge/Platform-Windows%2010%20%2F%2011-00D2FF?style=for-the-badge&logo=windows11&logoColor=white)](https://github.com/zishaneqbal/Aura_Studio)
-[![Python](https://img.shields.io/badge/Python-3.13%2B-3776AB?style=for-the-badge&logo=python&logoColor=white)](https://python.org)
-[![UI](https://img.shields.io/badge/UI-PySide6%20Liquid%20Glass-7C5CFF?style=for-the-badge)](https://doc.qt.io/qtforpython-6/)
-[![Hardware](https://img.shields.io/badge/Hardware-Direct%20HID%20%26%20WMI-00E676?style=for-the-badge)](#universal-hardware-support)
+<p align="center">
+  <a href="https://github.com/zishaneqbal/Aura_Studio/releases/latest"><img src="https://img.shields.io/badge/version-v2.3.7-00B8D4?style=flat&amp;labelColor=161B22" alt="Version v2.3.7" /></a>
+  <a href="https://github.com/zishaneqbal/Aura_Studio/releases"><img src="https://img.shields.io/github/downloads/zishaneqbal/Aura_Studio/total?style=flat&amp;label=downloads&amp;color=00C853&amp;labelColor=161B22" alt="Total Downloads" /></a>
+  <a href="https://github.com/zishaneqbal/Aura_Studio"><img src="https://img.shields.io/badge/platform-Windows%2010%2F11-3B82F6?style=flat&amp;labelColor=161B22" alt="Platform Windows 10/11" /></a>
+  <a href="https://python.org"><img src="https://img.shields.io/badge/python-3.13%2B-3776AB?style=flat&amp;labelColor=161B22&amp;logo=python&amp;logoColor=white" alt="Python 3.13+" /></a>
+  <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-64748B?style=flat&amp;labelColor=161B22" alt="MIT License" /></a>
+</p>
 
-<br/>
-
-[![Download Installer](https://img.shields.io/badge/Download-AuraStudio__Setup.exe-00D2FF?style=for-the-badge&logo=windows&logoColor=071018)](https://github.com/zishaneqbal/Aura_Studio/releases/latest/download/AuraStudio_Setup.exe)
-[![Download Portable](https://img.shields.io/badge/Download-Portable%20.EXE-7C5CFF?style=for-the-badge&logo=files&logoColor=white)](https://github.com/zishaneqbal/Aura_Studio/releases/latest/download/AuraStudio.exe)
-[![GitHub Releases](https://img.shields.io/badge/GitHub-Latest%20Release-181717?style=for-the-badge&logo=github&logoColor=white)](https://github.com/zishaneqbal/Aura_Studio/releases/latest)
+<p align="center">
+  <a href="https://github.com/zishaneqbal/Aura_Studio/releases/latest/download/AuraStudio_Setup.exe"><img src="./win%20software/assets/btn-installer.svg" height="40" alt="Download Installer" /></a>&nbsp;&nbsp;
+  <a href="https://github.com/zishaneqbal/Aura_Studio/releases/latest/download/AuraStudio.exe"><img src="./win%20software/assets/btn-portable.svg" height="40" alt="Portable (.exe)" /></a>&nbsp;&nbsp;
+  <a href="https://github.com/zishaneqbal/Aura_Studio/releases"><img src="./win%20software/assets/btn-releases.svg" height="40" alt="All Releases" /></a>
+</p>
 
 </div>
 
