@@ -131,5 +131,5 @@ Keyboard/
 │   ├── sensors/                   # WASAPI audio FFT, keystroke hook, ambilight, wallpaper, stats
 │   └── ui/                        # Liquid Glass theme, main window, keyboard preview, settings, tray
 ├── tests/test_core.py             # Unit & offscreen UI tests
-└── win software/                  # PyInstaller specs, icon generator, GUI installer & build script
+└── win software/                  # PyInstaller spec, Inno Setup script, assets & build script
 ```
