@@ -43,8 +43,68 @@ def generate_icon() -> None:
     print(f"Generated multi-size icon: {ICO_PATH}")
 
 
+def _write_version_file(
+    out_path: Path,
+    file_desc: str,
+    internal_name: str,
+    original_filename: str,
+) -> Path:
+    """Write a PyInstaller VSVersionInfo metadata file for Windows Explorer & AV scanners."""
+    if str(PROJ_ROOT) not in sys.path:
+        sys.path.insert(0, str(PROJ_ROOT))
+    from aura_studio import __version__
+
+    parts = [int(p) for p in __version__.split(".") if p.isdigit()]
+    while len(parts) < 4:
+        parts.append(0)
+    ver_tuple = tuple(parts[:4])
+    ver_str = ".".join(str(p) for p in ver_tuple)
+
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    content = f"""# UTF-8
+VSVersionInfo(
+  ffi=FixedFileInfo(
+    filevers={ver_tuple},
+    prodvers={ver_tuple},
+    mask=0x3f,
+    flags=0x0,
+    OS=0x40004,
+    fileType=0x1,
+    subtype=0x0,
+    date=(0, 0)
+  ),
+  kids=[
+    StringFileInfo([
+      StringTable(
+        '040904B0',
+        [
+          StringStruct('CompanyName', 'Black_Shark'),
+          StringStruct('FileDescription', '{file_desc}'),
+          StringStruct('FileVersion', '{ver_str}'),
+          StringStruct('InternalName', '{internal_name}'),
+          StringStruct('LegalCopyright', 'Copyright (c) 2026 Mohammad Zishan Eqbal (MIT License)'),
+          StringStruct('OriginalFilename', '{original_filename}'),
+          StringStruct('ProductName', 'Aura Studio'),
+          StringStruct('ProductVersion', '{__version__}')
+        ]
+      )
+    ]),
+    VarFileInfo([VarStruct('Translation', [1033, 1200])])
+  ]
+)
+"""
+    out_path.write_text(content, encoding="utf-8")
+    return out_path
+
+
 def build_app_exe() -> None:
     pyinstaller = str(Path(sys.executable).parent / "pyinstaller.exe")
+    ver_file = _write_version_file(
+        ROOT / "build" / "version_app.txt",
+        "Aura Studio - Universal RGB & Ambilight Studio",
+        "AuraStudio",
+        "AuraStudio.exe",
+    )
     cmd = [
         pyinstaller,
         "--noconfirm",
@@ -53,6 +113,7 @@ def build_app_exe() -> None:
         "--windowed",
         "--name", "AuraStudio",
         "--icon", str(ICO_PATH),
+        "--version-file", str(ver_file),
         "--paths", str(PROJ_ROOT),
         "--add-data", f"{ICO_PATH};.",
         "--collect-submodules", "pynput",
@@ -68,6 +129,12 @@ def build_app_exe() -> None:
 def build_setup_exe() -> None:
     pyinstaller = str(Path(sys.executable).parent / "pyinstaller.exe")
     app_exe = DIST / "AuraStudio.exe"
+    ver_file = _write_version_file(
+        ROOT / "build" / "version_setup.txt",
+        "Aura Studio Setup Wizard",
+        "AuraStudio_Setup",
+        "AuraStudio_Setup.exe",
+    )
     cmd = [
         pyinstaller,
         "--noconfirm",
@@ -76,6 +143,7 @@ def build_setup_exe() -> None:
         "--windowed",
         "--name", "AuraStudio_Setup",
         "--icon", str(ICO_PATH),
+        "--version-file", str(ver_file),
         "--paths", str(PROJ_ROOT),
         "--add-data", f"{app_exe};.",
         "--add-data", f"{ICO_PATH};.",
