@@ -52,7 +52,8 @@ MODE_STYLE_OPTIONS: dict[str, tuple[str, ...]] = {
 
 RELEASE_NOTES: dict[str, list[str]] = {
     "2.3.7": [
-        "Standard Windows Installer & MIT License: Switched AuraStudio_Setup.exe to a classic Windows Setup Wizard with an MIT License Agreement screen.",
+        "Faster Startup: Installed Aura Studio now opens faster with no extra unpacking on every launch.",
+        "Standard Windows Setup: Switched to a native Windows installer with a clean MIT License Agreement screen and smoother silent updates.",
         "Mice Ignored: Connected mice (USB, 2.4GHz, or Bluetooth) are no longer detected as keyboards.",
         "Glass Popups & Delete Confirm: Added a confirmation box before deleting a profile and updated all popups and tooltips to match the app's glass look.",
         "Cleaner Alignment: Reorganized Settings, centered the Settings gear and profile buttons, and blocked accidental mouse-wheel dropdown switches.",

@@ -4,6 +4,12 @@ from PyInstaller.utils.hooks import collect_submodules
 hiddenimports = ['win32com.client', 'pythoncom', 'hid', 'pyaudiowpatch', 'PIL']
 hiddenimports += collect_submodules('pynput')
 
+_TRIM = ('opengl32sw.dll', 'qt6network.dll', 'qtnetwork.pyd', 'qt6svg.dll', 'pyside6\\translations\\', 'pyside6/translations/', 'qsvgicon.dll', 'qsvg.dll')
+
+def _keep_entry(entry):
+    name = (entry[0] or '').lower()
+    src = (entry[1] or '').lower() if len(entry) > 1 else ''
+    return not any(p in name or p in src for p in _TRIM)
 
 a = Analysis(
     ['C:/Users/zishan/Desktop/Keyboard/main.py'],
@@ -14,10 +20,18 @@ a = Analysis(
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
-    excludes=[],
+    excludes=[
+        'PySide6.QtNetwork',
+        'PySide6.QtSvg',
+        'PySide6.QtSvgWidgets',
+        'PySide6.QtOpenGL',
+        'PySide6.QtOpenGLWidgets',
+    ],
     noarchive=False,
     optimize=0,
 )
+a.binaries = [b for b in a.binaries if _keep_entry(b)]
+a.datas = [d for d in a.datas if _keep_entry(d)]
 pyz = PYZ(a.pure)
 
 exe = EXE(
@@ -39,5 +53,6 @@ exe = EXE(
     target_arch=None,
     codesign_identity=None,
     entitlements_file=None,
+    version='C:/Users/zishan/Desktop/Keyboard/win software/build/version_app.txt',
     icon=['C:/Users/zishan/Desktop/Keyboard/win software/assets/aura_studio.ico'],
 )

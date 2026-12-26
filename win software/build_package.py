@@ -97,7 +97,123 @@ VSVersionInfo(
     return out_path
 
 
+_TRIM_PATTERNS = (
+    "opengl32sw.dll",
+    "qt6network.dll",
+    "qtnetwork.pyd",
+    "qt6svg.dll",
+    "pyside6\\translations\\",
+    "pyside6/translations/",
+    "qsvgicon.dll",
+    "qsvg.dll",
+)
+
+
+def _write_trimmed_spec(spec_path: Path, ver_file: Path, onefile: bool) -> Path:
+    """Write a PyInstaller .spec file that excludes unused Qt modules/assets."""
+    ico_posix = ICO_PATH.as_posix()
+    main_posix = (PROJ_ROOT / "main.py").as_posix()
+    proj_posix = PROJ_ROOT.as_posix()
+    ver_posix = ver_file.as_posix()
+    trim_repr = repr(_TRIM_PATTERNS)
+
+    if onefile:
+        bundle_block = f"""exe = EXE(
+    pyz,
+    a.scripts,
+    a.binaries,
+    a.datas,
+    [],
+    name='AuraStudio',
+    debug=False,
+    bootloader_ignore_signals=False,
+    strip=False,
+    upx=True,
+    upx_exclude=[],
+    runtime_tmpdir=None,
+    console=False,
+    disable_windowed_traceback=False,
+    argv_emulation=False,
+    target_arch=None,
+    codesign_identity=None,
+    entitlements_file=None,
+    version='{ver_posix}',
+    icon=['{ico_posix}'],
+)"""
+    else:
+        bundle_block = f"""exe = EXE(
+    pyz,
+    a.scripts,
+    [],
+    exclude_binaries=True,
+    name='AuraStudio',
+    debug=False,
+    bootloader_ignore_signals=False,
+    strip=False,
+    upx=True,
+    console=False,
+    disable_windowed_traceback=False,
+    argv_emulation=False,
+    target_arch=None,
+    codesign_identity=None,
+    entitlements_file=None,
+    version='{ver_posix}',
+    icon=['{ico_posix}'],
+)
+coll = COLLECT(
+    exe,
+    a.binaries,
+    a.datas,
+    strip=False,
+    upx=True,
+    upx_exclude=[],
+    name='AuraStudio',
+)"""
+
+    spec_text = f"""# -*- mode: python ; coding: utf-8 -*-
+from PyInstaller.utils.hooks import collect_submodules
+
+hiddenimports = ['win32com.client', 'pythoncom', 'hid', 'pyaudiowpatch', 'PIL']
+hiddenimports += collect_submodules('pynput')
+
+_TRIM = {trim_repr}
+
+def _keep_entry(entry):
+    name = (entry[0] or '').lower()
+    src = (entry[1] or '').lower() if len(entry) > 1 else ''
+    return not any(p in name or p in src for p in _TRIM)
+
+a = Analysis(
+    ['{main_posix}'],
+    pathex=['{proj_posix}'],
+    binaries=[],
+    datas=[('{ico_posix}', '.')],
+    hiddenimports=hiddenimports,
+    hookspath=[],
+    hooksconfig={{}},
+    runtime_hooks=[],
+    excludes=[
+        'PySide6.QtNetwork',
+        'PySide6.QtSvg',
+        'PySide6.QtSvgWidgets',
+        'PySide6.QtOpenGL',
+        'PySide6.QtOpenGLWidgets',
+    ],
+    noarchive=False,
+    optimize=0,
+)
+a.binaries = [b for b in a.binaries if _keep_entry(b)]
+a.datas = [d for d in a.datas if _keep_entry(d)]
+pyz = PYZ(a.pure)
+
+{bundle_block}
+"""
+    spec_path.write_text(spec_text, encoding="utf-8")
+    return spec_path
+
+
 def build_app_exe() -> None:
+    """Build trimmed portable single-file dist/AuraStudio.exe."""
     pyinstaller = str(Path(sys.executable).parent / "pyinstaller.exe")
     ver_file = _write_version_file(
         ROOT / "build" / "version_app.txt",
@@ -105,58 +221,66 @@ def build_app_exe() -> None:
         "AuraStudio",
         "AuraStudio.exe",
     )
-    cmd = [
-        pyinstaller,
-        "--noconfirm",
-        "--clean",
-        "--onefile",
-        "--windowed",
-        "--name", "AuraStudio",
-        "--icon", str(ICO_PATH),
-        "--version-file", str(ver_file),
-        "--paths", str(PROJ_ROOT),
-        "--add-data", f"{ICO_PATH};.",
-        "--collect-submodules", "pynput",
-        "--hidden-import", "win32com.client",
-        "--hidden-import", "pythoncom",
-        "--hidden-import", "hid",
-        "--hidden-import", "pyaudiowpatch",
-        "--hidden-import", "PIL",
-        str(PROJ_ROOT / "main.py"),
-    ]
+    spec_path = _write_trimmed_spec(ROOT / "AuraStudio.spec", ver_file, onefile=True)
+    cmd = [pyinstaller, "--noconfirm", "--clean", "--distpath", str(DIST), str(spec_path)]
     subprocess.check_call(cmd, cwd=str(ROOT))
 
-def build_setup_exe() -> None:
+
+def build_app_onedir() -> None:
+    """Build trimmed unpacked dist/AuraStudio_App/AuraStudio for Inno Setup."""
+    import shutil
+
     pyinstaller = str(Path(sys.executable).parent / "pyinstaller.exe")
-    app_exe = DIST / "AuraStudio.exe"
     ver_file = _write_version_file(
-        ROOT / "build" / "version_setup.txt",
-        "Aura Studio Setup Wizard",
-        "AuraStudio_Setup",
-        "AuraStudio_Setup.exe",
+        ROOT / "build" / "version_app.txt",
+        "Aura Studio - Universal RGB & Ambilight Studio",
+        "AuraStudio",
+        "AuraStudio.exe",
     )
+    stage_dir = DIST / "AuraStudio_App"
+    if stage_dir.exists():
+        shutil.rmtree(stage_dir)
+    spec_path = _write_trimmed_spec(ROOT / "build" / "AuraStudio_onedir.spec", ver_file, onefile=False)
+    cmd = [pyinstaller, "--noconfirm", "--clean", "--distpath", str(stage_dir), str(spec_path)]
+    subprocess.check_call(cmd, cwd=str(ROOT))
+
+def _find_iscc() -> str:
+    """Locate the Inno Setup compiler (ISCC.exe)."""
+    import shutil
+
+    found = shutil.which("ISCC")
+    if found:
+        return found
+    for candidate in (
+        Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "Inno Setup 6" / "ISCC.exe",
+        Path(r"C:\Program Files (x86)\Inno Setup 6\ISCC.exe"),
+        Path(r"C:\Program Files\Inno Setup 6\ISCC.exe"),
+    ):
+        if candidate.is_file():
+            return str(candidate)
+    raise FileNotFoundError(
+        "Inno Setup 6 (ISCC.exe) not found. Install it with: winget install JRSoftware.InnoSetup"
+    )
+
+
+def build_setup_exe() -> None:
+    if str(PROJ_ROOT) not in sys.path:
+        sys.path.insert(0, str(PROJ_ROOT))
+    from aura_studio import __version__
+
+    iscc = _find_iscc()
+    iss_path = ROOT / "AuraStudio_Setup.iss"
     cmd = [
-        pyinstaller,
-        "--noconfirm",
-        "--clean",
-        "--onefile",
-        "--windowed",
-        "--name", "AuraStudio_Setup",
-        "--icon", str(ICO_PATH),
-        "--version-file", str(ver_file),
-        "--paths", str(PROJ_ROOT),
-        "--add-data", f"{app_exe};.",
-        "--add-data", f"{ICO_PATH};.",
-        "--add-data", f"{PROJ_ROOT / 'LICENSE'};.",
-        "--hidden-import", "win32com.client",
-        "--hidden-import", "pythoncom",
-        str(ROOT / "installer_app.py"),
+        iscc,
+        f"/DMyAppVersion={__version__}",
+        str(iss_path),
     ]
     subprocess.check_call(cmd, cwd=str(ROOT))
 
 if __name__ == "__main__":
     generate_icon()
     build_app_exe()
+    build_app_onedir()
     build_setup_exe()
     print("Build complete:")
     print(f"  Portable EXE : {DIST / 'AuraStudio.exe'}")

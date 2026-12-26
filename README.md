@@ -103,7 +103,7 @@ python .\main.py
 python -m unittest discover -s tests -v
 ```
 
-To rebuild `AuraStudio.exe` and `AuraStudio_Setup.exe`:
+To rebuild `AuraStudio.exe` and `AuraStudio_Setup.exe` *(requires [Inno Setup 6](https://jrsoftware.org/isinfo.php): `winget install JRSoftware.InnoSetup`)*:
 ```powershell
 cd ".\win software"
 ..\.venv\Scripts\python.exe .\build_package.py
