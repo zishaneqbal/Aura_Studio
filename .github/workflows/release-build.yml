@@ -1,4 +1,4 @@
-name: Build & Sign Windows Release
+name: Build Windows Release
 
 on:
   push:
@@ -15,7 +15,6 @@ jobs:
     runs-on: windows-latest
     env:
       QT_QPA_PLATFORM: offscreen
-      HAS_SIGNPATH: ${{ secrets.SIGNPATH_API_TOKEN != '' && secrets.SIGNPATH_ORG_ID != '' }}
 
     steps:
       - name: Checkout repository
@@ -39,34 +38,11 @@ jobs:
         working-directory: "win software"
         run: python build_package.py
 
-      - name: Upload unsigned Windows artifacts
-        id: upload-unsigned
+      - name: Upload Windows artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: aura-studio-unsigned-win64
+          name: aura-studio-win64
           path: |
             win software/dist/AuraStudio.exe
             win software/dist/AuraStudio_Setup.exe
-          if-no-files-found: error
-
-      - name: Submit signing request to SignPath Foundation
-        if: env.HAS_SIGNPATH == 'true'
-        uses: signpath/github-action-submit-signing-request@v3
-        with:
-          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
-          organization-id: ${{ secrets.SIGNPATH_ORG_ID }}
-          project-slug: aura-studio
-          signing-policy-slug: release-signing
-          github-artifact-id: ${{ steps.upload-unsigned.outputs.artifact-id }}
-          wait-for-completion: true
-          output-artifact-directory: signed-dist
-
-      - name: Upload signed Windows artifacts
-        if: env.HAS_SIGNPATH == 'true'
-        uses: actions/upload-artifact@v4
-        with:
-          name: aura-studio-signed-win64
-          path: |
-            signed-dist/AuraStudio.exe
-            signed-dist/AuraStudio_Setup.exe
           if-no-files-found: error
