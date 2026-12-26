@@ -86,6 +86,8 @@ OEM lighting suites are often heavy, slow, and locked to a single brand. **Aura 
 - **[Download AuraStudio.exe](https://github.com/zishaneqbal/Aura_Studio/releases/latest/download/AuraStudio.exe)** and run it directly - no installation required.
 
 > **Windows SmartScreen Note:** Because Aura Studio is an independent open-source app without a paid code-signing certificate yet, Windows may show *"Windows protected your PC"* on first launch. Click **More info** -> **Run anyway** to continue safely.
+>
+> **Code Signing:** Free code signing for Windows releases is provided by [SignPath.io](https://about.signpath.io/), certificate by [SignPath Foundation](https://signpath.org/) *(pending onboarding)* - see [SECURITY.md](./SECURITY.md#code-signing-policy).
 
 ### Option 3: Run & Build from Source
 ```powershell
