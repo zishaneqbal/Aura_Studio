@@ -34,7 +34,19 @@ def main() -> int:
 
     def _sync_tray_profiles(names: list[str]) -> None:
         if tray_holder:
-            tray_holder[0].rebuild_menu(names)
+            tray_holder[0].update_state(
+                profiles=names,
+                active_profile=cfg.active_profile,
+                brightness=window.active_profile.brightness,
+            )
+
+    def _sync_tray_state() -> None:
+        if tray_holder:
+            tray_holder[0].update_state(
+                profiles=list(cfg.profiles.keys()),
+                active_profile=cfg.active_profile,
+                brightness=window.active_profile.brightness,
+            )
 
     def _quit_app() -> None:
         if tray_holder:
@@ -48,6 +60,7 @@ def main() -> int:
         on_profiles_changed=_sync_tray_profiles,
         on_exit_requested=_quit_app,
     )
+    window._on_tray_state_changed = _sync_tray_state
 
     def _show_window() -> None:
         window.showNormal()
@@ -63,6 +76,9 @@ def main() -> int:
         on_select_profile=window.select_profile_external,
         on_set_brightness=window.set_brightness_external,
         on_exit=_exit_app,
+        on_toggle_lights=window.toggle_lights_external,
+        active_profile=cfg.active_profile,
+        brightness=window.active_profile.brightness,
     )
     tray_holder.append(tray)
     tray.show()

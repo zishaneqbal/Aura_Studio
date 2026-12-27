@@ -56,6 +56,17 @@ class KeyboardWidget(QWidget):
         self._per_key_editable: bool = False
         self._layout_id: str = "75%"
         self._key_font = QFont("Segoe UI", 8, QFont.Weight.Bold)
+        self._lock_keys_active: set[str] = set()
+
+    def set_lock_indicators(self, caps_on: bool, num_on: bool) -> None:
+        active = set()
+        if caps_on:
+            active.add("CAPS")
+        if num_on:
+            active.add("NLOCK")
+        if active != self._lock_keys_active:
+            self._lock_keys_active = active
+            self.update()
 
     @property
     def layout_id(self) -> str:
@@ -184,3 +195,8 @@ class KeyboardWidget(QWidget):
             painter.setPen(QColor(235, 242, 252, text_alpha))
             label = _KEY_DISPLAY_LABELS.get(key_name, key_name if len(key_name) <= 5 else key_name[:4])
             painter.drawText(rect, Qt.AlignmentFlag.AlignCenter, label)
+
+            if key_name in self._lock_keys_active:
+                painter.setBrush(QColor(52, 211, 153, 245))
+                painter.setPen(Qt.PenStyle.NoPen)
+                painter.drawEllipse(QRectF(rect.right() - 8.5, rect.top() + 3.5, 5.0, 5.0))

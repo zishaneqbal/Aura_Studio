@@ -3,6 +3,7 @@
 import ctypes
 import ctypes.wintypes as wintypes
 import math
+import os
 import struct
 import sys
 import threading
@@ -19,9 +20,14 @@ from PySide6.QtWidgets import (
     QColorDialog,
     QDialog,
     QDialogButtonBox,
+    QFileDialog,
     QFrame,
+    QGridLayout,
     QHBoxLayout,
     QLabel,
+    QLineEdit,
+    QListWidget,
+    QListWidgetItem,
     QMainWindow,
     QProgressBar,
     QPushButton,
@@ -234,6 +240,10 @@ class MainWindow(QMainWindow):
         self._last_swatch_palette: tuple = ()
         self._last_stats_text: str = ""
         self._last_hw_frame_sig: tuple | None = None
+        self._last_nonzero_brightness: int = max(1, int(self.active_profile.brightness))
+        self._pre_auto_profile: str | None = None
+        self._auto_switched_to: str | None = None
+        self._on_tray_state_changed: Callable[[], None] | None = None
 
         self.controller.set_device_target(self.cfg.device_target)
         self.controller.set_disabled_devices(self.cfg.disabled_devices)
@@ -275,7 +285,13 @@ class MainWindow(QMainWindow):
         self._update_check_timer.start(4 * 60 * 60 * 1000)
         QTimer.singleShot(5000, self._trigger_update_check)
 
+        # Lightweight foreground app/game watcher for linked profiles (no-op unless enabled)
+        self._app_switch_timer = QTimer(self)
+        self._app_switch_timer.timeout.connect(self._poll_foreground_app_profile)
+        self._app_switch_timer.start(1500)
+
         QTimer.singleShot(450, self._check_release_notes_popup)
+        QTimer.singleShot(700, self._check_first_run_tip)
         apply_expo_reveal(self, duration_ms=900)
 
     @property
@@ -367,15 +383,18 @@ class MainWindow(QMainWindow):
         self.profile_combo.currentTextChanged.connect(self._on_profile_changed)
         side_lay.addWidget(self.profile_combo)
 
-        prof_btns = QHBoxLayout()
-        prof_btns.setSpacing(4)
+        prof_grid = QGridLayout()
+        prof_grid.setContentsMargins(0, 0, 0, 0)
+        prof_grid.setHorizontalSpacing(6)
+        prof_grid.setVerticalSpacing(6)
         self.del_profile_btn: QPushButton | None = None
-        for txt, tip, slot, obj in [
+        self.app_link_btn: QPushButton | None = None
+        for idx, (txt, tip, slot, obj) in enumerate([
             ("+", "New profile", self._on_add_profile, None),
-            ("Dup", "Duplicate profile", self._on_duplicate_profile, None),
-            ("Ren", "Rename profile", self._on_rename_profile, None),
-            ("Del", "Delete profile", self._on_delete_profile, "DangerBtn"),
-        ]:
+            ("Rename", "Rename profile", self._on_rename_profile, None),
+            ("Delete", "Delete profile", self._on_delete_profile, "DangerBtn"),
+            ("Apps", "Link installed app/game for auto-switch", self._on_link_profile_app, None),
+        ]):
             b = QPushButton(txt)
             b.setToolTip(tip)
             b.setFixedHeight(28)
@@ -383,10 +402,12 @@ class MainWindow(QMainWindow):
             if obj:
                 b.setObjectName(obj)
             b.clicked.connect(slot)
-            if txt == "Del":
+            if txt == "Delete":
                 self.del_profile_btn = b
-            prof_btns.addWidget(b)
-        side_lay.addLayout(prof_btns)
+            elif txt == "Apps":
+                self.app_link_btn = b
+            prof_grid.addWidget(b, idx // 2, idx % 2)
+        side_lay.addLayout(prof_grid)
 
         side_lay.addSpacing(8)
 
@@ -765,7 +786,16 @@ class MainWindow(QMainWindow):
 
         self.keyboard_widget.set_editable(p.mode == "Static")
         self.clear_perkey_btn.setVisible(p.mode == "Static")
+        if self.app_link_btn is not None:
+            linked = p.app_exe.strip()
+            self.app_link_btn.setToolTip(
+                f"Linked apps: {linked} (click to edit)"
+                if linked
+                else "Link foreground app/game .exe for auto-switch"
+            )
+            self.app_link_btn.setText("Apps*" if linked else "Apps")
         self._update_preview_hint()
+        self._notify_tray_state()
 
         pri_lbl, sec_lbl = MODE_COLOR_LABELS.get(p.mode, ("Primary", "Secondary"))
         self._update_color_button(self.primary_btn, p.color, pri_lbl)
@@ -978,6 +1008,14 @@ class MainWindow(QMainWindow):
         """Show a What's New release notes popup once after updating to a new version."""
         if self.isHidden() or self.cfg.last_seen_version == APP_VERSION:
             return
+        # Brand-new install: show the Welcome Tutorial instead of stacking two popups
+        if not self.cfg.last_seen_version and not self.cfg.first_run_done:
+            self.cfg.last_seen_version = APP_VERSION
+            save_config(self.cfg)
+            return
+        # Existing user upgrading from an older version: skip beginner tutorial
+        if self.cfg.last_seen_version and not self.cfg.first_run_done:
+            self.cfg.first_run_done = True
         notes = RELEASE_NOTES.get(APP_VERSION)
         self.cfg.last_seen_version = APP_VERSION
         save_config(self.cfg)
@@ -1074,6 +1112,14 @@ class MainWindow(QMainWindow):
                 frame.zone_color, frame.per_key_map, brightness=frame.brightness
             )
 
+            try:
+                get_ks = ctypes.windll.user32.GetKeyState
+                caps_on = bool(get_ks(0x14) & 1)
+                num_on = bool(get_ks(0x90) & 1)
+                self.keyboard_widget.set_lock_indicators(caps_on, num_on)
+            except Exception:
+                pass
+
             if p.mode == "Music Rhythm" and frame.audio:
                 for bar, val in zip(self._audio_bars, frame.audio.bands):
                     pct = int(min(100, val * 100))
@@ -1125,6 +1171,7 @@ class MainWindow(QMainWindow):
             controller=self.controller,
             on_status_changed=self._refresh_status_label,
             on_fps_changed=self._update_fps,
+            on_config_imported=self._reload_after_import,
             cached_update=self._available_update,
             downloaded_update_path=self._downloaded_update_path,
             downloading_update=self._downloading_update,
@@ -1206,33 +1253,6 @@ class MainWindow(QMainWindow):
             secondary_color=list(cur.secondary_color),
             brightness=cur.brightness,
             speed=cur.speed,
-        )
-        self.cfg.active_profile = name
-        save_config(self.cfg)
-        self._rebuild_profile_combo()
-        self._load_profile_into_ui(self.active_profile)
-
-    def _on_duplicate_profile(self) -> None:
-        cur = self.active_profile
-        base = f"{cur.name} Copy"
-        name = base
-        idx = 2
-        while name in self.cfg.profiles:
-            name = f"{base} {idx}"
-            idx += 1
-        self.cfg.profiles[name] = Profile(
-            name=name,
-            mode=cur.mode,
-            color=list(cur.color),
-            secondary_color=list(cur.secondary_color),
-            brightness=cur.brightness,
-            speed=cur.speed,
-            music_style=cur.music_style,
-            music_sensitivity=cur.music_sensitivity,
-            ambilight_smoothing=cur.ambilight_smoothing,
-            health_source=cur.health_source,
-            reactive_decay_ms=cur.reactive_decay_ms,
-            per_key_colors={k: list(v) for k, v in cur.per_key_colors.items()},
         )
         self.cfg.active_profile = name
         save_config(self.cfg)
@@ -1343,6 +1363,415 @@ class MainWindow(QMainWindow):
         self.active_profile.per_key_colors.clear()
         save_config(self.cfg)
 
+    def _notify_tray_state(self) -> None:
+        if self._on_tray_state_changed:
+            self._on_tray_state_changed()
+
+    def _reload_after_import(self) -> None:
+        """Refresh UI, hardware target, layout, FPS, and tray after full settings backup import."""
+        self.controller.set_device_target(self.cfg.device_target)
+        self.controller.set_disabled_devices(self.cfg.disabled_devices)
+        self._update_fps(self.cfg.fps_limit)
+        self._rebuild_profile_combo()
+        self._sync_detected_keyboard_layout()
+        self._load_profile_into_ui(self.active_profile)
+        self._refresh_status_label()
+        self._notify_tray_state()
+
+    @staticmethod
+    def _discover_installed_apps() -> list[tuple[str, str]]:
+        """Discover installed apps/games strictly from Windows Start Menu shortcuts."""
+        skip_exes = {
+            "unins000.exe", "uninstall.exe", "cmd.exe", "powershell.exe", "pwsh.exe",
+            "conhost.exe", "explorer.exe", "control.exe", "msiexec.exe", "setup.exe",
+            "regedit.exe", "taskmgr.exe", "notepad.exe", "aurastudio.exe", "aurastudio_setup.exe",
+            "isuninst.exe", "update.exe", "updater.exe", "crashpad_handler.exe",
+        }
+        skip_name_words = (
+            "uninstall", "readme", "license", "documentation", "manual",
+            "release notes", "website", "homepage", "help", "update",
+        )
+        apps_by_exe: dict[str, str] = {}
+        try:
+            import win32com.client
+            shell = win32com.client.Dispatch("WScript.Shell")
+        except Exception:
+            return []
+
+        roots = [
+            Path(os.environ.get("ProgramData", "")) / "Microsoft" / "Windows" / "Start Menu" / "Programs",
+            Path(os.environ.get("APPDATA", "")) / "Microsoft" / "Windows" / "Start Menu" / "Programs",
+        ]
+        for root in roots:
+            try:
+                if not root.is_dir():
+                    continue
+                lnk_files = list(root.rglob("*.lnk"))
+            except OSError:
+                continue
+            for lnk in lnk_files:
+                stem_l = lnk.stem.strip().lower()
+                if any(w in stem_l for w in skip_name_words):
+                    continue
+                try:
+                    target = str(shell.CreateShortCut(str(lnk)).TargetPath or "").strip()
+                    if not target.lower().endswith(".exe"):
+                        continue
+                    target_path = Path(target)
+                    target_l = target.lower()
+                    # Skip Windows system folders and missing targets
+                    if "\\windows\\system32\\" in target_l or "\\windows\\syswow64\\" in target_l:
+                        continue
+                    if not target_path.is_file():
+                        continue
+                    exe = target_path.name
+                    key = exe.lower()
+                    if key in skip_exes:
+                        continue
+                    if key not in apps_by_exe:
+                        apps_by_exe[key] = lnk.stem.strip() or exe
+                except Exception:
+                    continue
+
+        return sorted(((disp, exe) for exe, disp in apps_by_exe.items()), key=lambda x: x[0].lower())
+
+    def _on_link_profile_app(self) -> None:
+        prof = self.active_profile
+        selected_exes = {
+            part.strip().lower() for part in (prof.app_exe or "").split(",") if part.strip()
+        }
+
+        dlg = QDialog(self)
+        dlg.setWindowTitle(f"Link App / Game - {prof.name}")
+        dlg.setWindowIcon(create_aura_logo_icon(32))
+        dlg.setMinimumSize(460, 480)
+        dlg.setStyleSheet(get_aura_qss())
+
+        lay = QVBoxLayout(dlg)
+        lay.setContentsMargins(18, 16, 18, 16)
+        lay.setSpacing(10)
+
+        hdr = QLabel(f"LINK APPS TO '{prof.name.upper()}'")
+        hdr.setObjectName("SectionHeader")
+        lay.addWidget(hdr)
+
+        desc = QLabel(
+            "Select installed apps or games below (or browse for an .exe). "
+            "Aura Studio switches to this profile while any linked app is active."
+        )
+        desc.setWordWrap(True)
+        desc.setStyleSheet("color:#B0BACB; font-size:12px;")
+        lay.addWidget(desc)
+
+        search_box = QLineEdit()
+        search_box.setPlaceholderText("Search installed apps or games...")
+        lay.addWidget(search_box)
+
+        app_list = QListWidget()
+        app_list.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        app_list.setStyleSheet(
+            "QListWidget { background: rgba(14,18,28,220); border: 1px solid rgba(255,255,255,26); "
+            "border-radius: 10px; padding: 4px; color: #E2E8F0; font-size: 12px; outline: none; } "
+            "QListWidget::item { padding: 6px 8px; border-radius: 8px; color: #E2E8F0; border: 1px solid transparent; } "
+            "QListWidget::item:hover { background: rgba(255,255,255,14); color: #F8FAFC; } "
+            "QListWidget::item:selected { background: rgba(56,189,248,42); color: #F8FAFC; "
+            "border: 1px solid rgba(125,211,252,120); } "
+            "QListWidget::item:selected:active { background: rgba(56,189,248,48); color: #FFFFFF; } "
+            "QListWidget::item:selected:!active { background: rgba(56,189,248,30); color: #E2E8F0; }"
+        )
+        lay.addWidget(app_list, 1)
+
+        exe_row = QHBoxLayout()
+        exe_row.setSpacing(8)
+        exe_input = QLineEdit(prof.app_exe)
+        exe_input.setPlaceholderText("e.g. valorant.exe, vlc.exe")
+        browse_btn = QPushButton("Browse...")
+        browse_btn.setFixedHeight(34)
+        browse_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        browse_btn.setStyleSheet("QPushButton { border-radius: 16px; padding: 0px 16px; }")
+        exe_row.addWidget(exe_input, 1)
+        exe_row.addWidget(browse_btn)
+        lay.addLayout(exe_row)
+
+        installed = self._discover_installed_apps()
+        for disp, exe in installed:
+            item = QListWidgetItem(f"{disp}  ({exe})")
+            item.setData(Qt.ItemDataRole.UserRole, exe)
+            item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+            item.setCheckState(
+                Qt.CheckState.Checked if exe.lower() in selected_exes else Qt.CheckState.Unchecked
+            )
+            app_list.addItem(item)
+
+        def _sync_input_from_checks() -> None:
+            checked = []
+            for i in range(app_list.count()):
+                it = app_list.item(i)
+                if it.checkState() == Qt.CheckState.Checked:
+                    checked.append(str(it.data(Qt.ItemDataRole.UserRole)))
+            manual = [
+                p.strip() for p in exe_input.text().split(",")
+                if p.strip() and p.strip().lower() not in {str(app_list.item(i).data(Qt.ItemDataRole.UserRole)).lower() for i in range(app_list.count())}
+            ]
+            combined = list(dict.fromkeys(checked + manual))
+            exe_input.setText(", ".join(combined))
+
+        app_list.itemChanged.connect(lambda _it: _sync_input_from_checks())
+
+        def _filter_list(text: str) -> None:
+            q = text.strip().lower()
+            for i in range(app_list.count()):
+                it = app_list.item(i)
+                it.setHidden(bool(q) and q not in it.text().lower())
+
+        search_box.textChanged.connect(_filter_list)
+
+        def _browse_exe() -> None:
+            start_menu_dir = ""
+            for base in (os.environ.get("ProgramData", ""), os.environ.get("APPDATA", "")):
+                if not base:
+                    continue
+                cand = Path(base) / "Microsoft" / "Windows" / "Start Menu" / "Programs"
+                try:
+                    if cand.is_dir():
+                        start_menu_dir = str(cand)
+                        break
+                except OSError:
+                    continue
+            picked, _ = QFileDialog.getOpenFileName(
+                dlg,
+                "Select App / Game Shortcut or Executable",
+                start_menu_dir,
+                "Apps & Shortcuts (*.lnk *.exe);;Executables (*.exe);;Shortcuts (*.lnk)",
+            )
+            if not picked:
+                return
+            resolved_path = Path(picked)
+            if resolved_path.suffix.lower() == ".lnk":
+                try:
+                    import win32com.client
+                    shell = win32com.client.Dispatch("WScript.Shell")
+                    target = str(shell.CreateShortCut(str(resolved_path)).TargetPath or "").strip()
+                    if target.lower().endswith(".exe"):
+                        resolved_path = Path(target)
+                except Exception:
+                    return
+            if resolved_path.suffix.lower() != ".exe":
+                return
+            exe_name = resolved_path.name
+            cur = [p.strip() for p in exe_input.text().split(",") if p.strip()]
+            if exe_name.lower() not in {c.lower() for c in cur}:
+                cur.append(exe_name)
+                exe_input.setText(", ".join(cur))
+            for i in range(app_list.count()):
+                it = app_list.item(i)
+                if str(it.data(Qt.ItemDataRole.UserRole)).lower() == exe_name.lower():
+                    it.setCheckState(Qt.CheckState.Checked)
+
+        browse_btn.clicked.connect(_browse_exe)
+
+        foot = QHBoxLayout()
+        clear_btn = QPushButton("Clear")
+        clear_btn.setObjectName("DangerBtn")
+        clear_btn.clicked.connect(lambda: (
+            [app_list.item(i).setCheckState(Qt.CheckState.Unchecked) for i in range(app_list.count())],
+            exe_input.clear(),
+        ))
+        cancel_btn = QPushButton("Cancel")
+        cancel_btn.clicked.connect(dlg.reject)
+        save_btn = QPushButton("Save")
+        save_btn.setObjectName("UpdateReadyBtn")
+        save_btn.clicked.connect(dlg.accept)
+        foot.addWidget(clear_btn)
+        foot.addStretch()
+        foot.addWidget(cancel_btn)
+        foot.addWidget(save_btn)
+        lay.addLayout(foot)
+
+        if dlg.exec() != QDialog.DialogCode.Accepted:
+            return
+        prof.app_exe = exe_input.text().strip()
+        save_config(self.cfg)
+        self._load_profile_into_ui(prof)
+        if prof.app_exe and not self.cfg.app_auto_switch:
+            self.cfg.app_auto_switch = True
+            save_config(self.cfg)
+
+    def _get_foreground_exe_name(self) -> str:
+        try:
+            hwnd = ctypes.windll.user32.GetForegroundWindow()
+            if not hwnd:
+                return ""
+            pid = wintypes.DWORD(0)
+            ctypes.windll.user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+            if not pid.value:
+                return ""
+            return psutil.Process(pid.value).name().lower()
+        except Exception:
+            return ""
+
+    def _poll_foreground_app_profile(self) -> None:
+        if not self.cfg.app_auto_switch:
+            return
+        linked_map: dict[str, str] = {}
+        for pname, prof in self.cfg.profiles.items():
+            for raw_exe in (prof.app_exe or "").split(","):
+                exe = raw_exe.strip().lower()
+                if exe:
+                    linked_map[exe] = pname
+        if not linked_map:
+            return
+
+        fg_exe = self._get_foreground_exe_name()
+        if not fg_exe:
+            return
+
+        matched_profile = linked_map.get(fg_exe)
+        if matched_profile:
+            if self.cfg.active_profile != matched_profile:
+                if self._pre_auto_profile is None:
+                    self._pre_auto_profile = self.cfg.active_profile
+                self._auto_switched_to = matched_profile
+                self.select_profile_external(matched_profile)
+        elif self._auto_switched_to and self.cfg.active_profile == self._auto_switched_to:
+            restore = self._pre_auto_profile
+            self._auto_switched_to = None
+            self._pre_auto_profile = None
+            if restore and restore in self.cfg.profiles:
+                self.select_profile_external(restore)
+
+    def _build_tutorial_dialog(self) -> QDialog:
+        """Build a step-by-step interactive onboarding tutorial dialog for new users."""
+        steps = [
+            (
+                "1. Welcome to Aura Studio",
+                "Profiles & App Linking",
+                "Use the left sidebar to switch between lighting profiles (Default, Gaming, Chill, Cinema, Thermals, Focus).\n\n"
+                "You can create (+), rename, delete, or click Apps to link installed Start Menu apps and games for automatic profile switching.",
+            ),
+            (
+                "2. Lighting Modes & Controls",
+                "Customize Your Keyboard",
+                "Pick from 10 lighting modes in the sidebar - including Rainbow Wave, Music Rhythm, Wallpaper Sync, Screen Ambilight, System Health, and Keystroke Reactive.\n\n"
+                "Adjust Brightness, Effect Speed, Colors, and Mode Type in the bottom panel.",
+            ),
+            (
+                "3. Live Preview & Lock Indicators",
+                "Real-Time Visual Feedback",
+                "The center keyboard preview matches your detected keyboard size and updates live with your effects.\n\n"
+                "In Static mode, click individual keys to paint custom colors. Green dots on CAPS and NUM always show when Caps Lock or Num Lock is active.",
+            ),
+            (
+                "4. System Tray & Hardware Keys",
+                "Quick Everyday Control",
+                "Closing the window minimizes Aura Studio to your Windows system tray, where you can turn lights on/off, adjust brightness, or switch profiles anytime.\n\n"
+                "Pressing your keyboard's Fn brightness keys keeps the slider in sync automatically.",
+            ),
+            (
+                "5. Settings, Backup & Support",
+                "Devices, Updates & Diagnostics",
+                "Click the gear icon in the top-right to manage connected keyboards, install exact-match add-ons, set refresh rate, or import/export full backups of all settings and profiles.\n\n"
+                "New updates download automatically in the background (the gear turns green when ready). If a keyboard isn't detected, use Copy Diagnostics.",
+            ),
+        ]
+
+        dlg = QDialog(self)
+        dlg.setWindowTitle("Welcome Tutorial - Aura Studio")
+        dlg.setWindowIcon(create_aura_logo_icon(32))
+        dlg.setMinimumSize(500, 310)
+        dlg.setStyleSheet(get_aura_qss())
+
+        lay = QVBoxLayout(dlg)
+        lay.setContentsMargins(20, 18, 20, 16)
+        lay.setSpacing(12)
+
+        hdr_row = QHBoxLayout()
+        hdr_row.setSpacing(12)
+        logo = QLabel()
+        logo.setFixedSize(40, 40)
+        logo.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        logo.setPixmap(create_aura_logo_pixmap(38))
+        hdr_row.addWidget(logo, 0, Qt.AlignmentFlag.AlignVCenter)
+
+        title_col = QVBoxLayout()
+        title_col.setSpacing(2)
+        title_lbl = QLabel()
+        title_lbl.setObjectName("Title")
+        title_lbl.setStyleSheet("font-size: 16px; font-weight: 700; color: #F8FAFC;")
+        sub_lbl = QLabel()
+        sub_lbl.setObjectName("Subtitle")
+        title_col.addWidget(title_lbl)
+        title_col.addWidget(sub_lbl)
+        hdr_row.addLayout(title_col, 1)
+
+        step_badge = QLabel()
+        step_badge.setObjectName("ValueBadge")
+        step_badge.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        hdr_row.addWidget(step_badge, 0, Qt.AlignmentFlag.AlignVCenter)
+        lay.addLayout(hdr_row)
+
+        card = QFrame()
+        card.setObjectName("SubCard")
+        c_lay = QVBoxLayout(card)
+        c_lay.setContentsMargins(16, 14, 16, 14)
+        body_lbl = QLabel()
+        body_lbl.setWordWrap(True)
+        body_lbl.setStyleSheet("color: #DCE4F2; font-size: 12.5px;")
+        c_lay.addWidget(body_lbl)
+        lay.addWidget(card, 1)
+
+        foot = QHBoxLayout()
+        foot.setSpacing(8)
+        skip_btn = QPushButton("Skip Tutorial")
+        skip_btn.clicked.connect(dlg.reject)
+        back_btn = QPushButton("Back")
+        next_btn = QPushButton("Next")
+        next_btn.setObjectName("AccentBtn")
+        foot.addWidget(skip_btn)
+        foot.addStretch()
+        foot.addWidget(back_btn)
+        foot.addWidget(next_btn)
+        lay.addLayout(foot)
+
+        idx_state = [0]
+
+        def _render() -> None:
+            i = idx_state[0]
+            t, s, b = steps[i]
+            title_lbl.setText(t)
+            sub_lbl.setText(s)
+            body_lbl.setText(b)
+            step_badge.setText(f"{i + 1} / {len(steps)}")
+            back_btn.setVisible(i > 0)
+            next_btn.setText("Finish" if i == len(steps) - 1 else "Next")
+
+        def _on_back() -> None:
+            if idx_state[0] > 0:
+                idx_state[0] -= 1
+                _render()
+
+        def _on_next() -> None:
+            if idx_state[0] < len(steps) - 1:
+                idx_state[0] += 1
+                _render()
+            else:
+                dlg.accept()
+
+        back_btn.clicked.connect(_on_back)
+        next_btn.clicked.connect(_on_next)
+        _render()
+        return dlg
+
+    def _check_first_run_tip(self) -> None:
+        if self.isHidden() or self.cfg.first_run_done or self.isMinimized():
+            return
+        if os.environ.get("QT_QPA_PLATFORM") == "offscreen":
+            return
+        self.cfg.first_run_done = True
+        save_config(self.cfg)
+        dlg = self._build_tutorial_dialog()
+        dlg.exec()
+
     def _apply_synced_brightness(self, level: int, push_to_hardware: bool = False) -> None:
         level = max(0, min(3, int(level)))
         if level == int(self.active_profile.brightness):
@@ -1370,13 +1799,23 @@ class MainWindow(QMainWindow):
     def _on_brightness_changed(self, val: int) -> None:
         val = max(0, min(3, int(val)))
         self._last_ui_brightness_ts = time.monotonic()
+        if val > 0:
+            self._last_nonzero_brightness = val
         self.active_profile.brightness = val
         self.brightness_val_lbl.setText(BRIGHTNESS_LABELS[val])
         self.controller.set_brightness(val)
         save_config(self.cfg)
+        self._notify_tray_state()
 
     def set_brightness_external(self, val: int) -> None:
         self.brightness_slider.setValue(val)
+
+    def toggle_lights_external(self) -> None:
+        if int(self.active_profile.brightness) > 0:
+            self._last_nonzero_brightness = int(self.active_profile.brightness)
+            self.brightness_slider.setValue(0)
+        else:
+            self.brightness_slider.setValue(max(1, self._last_nonzero_brightness))
 
     def _on_speed_changed(self, val: int) -> None:
         self.active_profile.speed = val
@@ -1693,6 +2132,9 @@ class MainWindow(QMainWindow):
             self._power_notify_handle = None
         self._timer.stop()
         self._discovery_timer.stop()
+        self._hw_brightness_timer.stop()
+        self._update_check_timer.stop()
+        self._app_switch_timer.stop()
         self.engine.stop_sensors()
         self.controller.close()
         save_config(self.cfg)

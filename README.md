@@ -6,7 +6,7 @@
 *Control your laptop keyboard and external RGB keyboards in one lightweight app - no heavy OEM bloatware or third-party servers required.*
 
 <p align="center">
-  <a href="https://github.com/zishaneqbal/Aura_Studio/releases/latest"><img src="https://img.shields.io/badge/version-v2.3.7-00B8D4?style=flat&amp;labelColor=161B22" alt="Version v2.3.7" /></a>
+  <a href="https://github.com/zishaneqbal/Aura_Studio/releases/latest"><img src="https://img.shields.io/badge/version-v2.3.8-00B8D4?style=flat&amp;labelColor=161B22" alt="Version v2.3.8" /></a>
   <a href="https://github.com/zishaneqbal/Aura_Studio/releases"><img src="https://img.shields.io/github/downloads/zishaneqbal/Aura_Studio/total?style=flat&amp;label=downloads&amp;color=00C853&amp;labelColor=161B22" alt="Total Downloads" /></a>
   <a href="https://github.com/zishaneqbal/Aura_Studio"><img src="https://img.shields.io/badge/platform-Windows%2010%2F11-3B82F6?style=flat&amp;labelColor=161B22" alt="Platform Windows 10/11" /></a>
   <a href="https://python.org"><img src="https://img.shields.io/badge/python-3.13%2B-3776AB?style=flat&amp;labelColor=161B22&amp;logo=python&amp;logoColor=white" alt="Python 3.13+" /></a>
@@ -31,10 +31,10 @@ OEM lighting suites are often heavy, slow, and locked to a single brand. **Aura 
 
 ## ✨ Key Features
 
-- **💎 Optical Liquid Glass UI/UX** - Multi-stop depth gradients, cobalt-silver rim highlights, Optical Glass popups & dark tooltips, centered vector gear icon, colorful Settings & Color Picker buttons, custom `OpticalSlider` controls, responsive pill buttons (`2 * border-radius <= height`), `Space Grotesk` / `Inter` / monospace typography, `OutExpo` motion curves, and brightness-reactive ambient aurora backdrop with auto-detected keyboard layout preview (`60%`, `65%`, `75%`, `TKL`, `96%`, `100%`).
+- **💎 Optical Liquid Glass UI/UX** - Multi-stop depth gradients, cobalt-silver rim highlights, Optical Glass popups & dark tooltips, unified single-panel Settings, centered vector gear icon, colorful Settings & Color Picker buttons, custom `OpticalSlider` controls, responsive pill buttons (`2 * border-radius <= height`), `Space Grotesk` / `Inter` / monospace typography, `OutExpo` motion curves, live `CAPS`/`NUM` lock dots on the preview, a 5-step first-run **Welcome Tutorial**, and brightness-reactive ambient aurora backdrop with auto-detected keyboard layout preview (`60%`, `65%`, `75%`, `TKL`, `96%`, `100%`).
 - **🎚️ Universal 4-Step Hardware Brightness** - Clean `[Off, Low, Mid, Full]` control across all modes, with automatic startup hardware sync and bidirectional updates when pressing hardware keyboard brightness buttons (`Fn` keys / HID Consumer hotkeys).
 - **⚡ Smooth & Battery-Friendly** - Non-blocking hardware I/O thread with idle frame deduplication, on-demand sensors (sleeping at ~0% CPU when unused), mode- and battery-aware adaptive refresh (up to **144 Hz** on AC), `WM_DEVICECHANGE` instant hardware auto-detection, and automatic screen-on continuous sync.
-- **🗂️ Profile Dropdown & System Tray** - Switch between `Default`, `Gaming`, `Chill`, `Cinema`, `Thermals`, and `Focus` (or create, duplicate, rename, and safely delete profiles with a confirmation dialog) with Windows Auto-Start and a matching Optical Glass tray menu.
+- **🗂️ Profiles, App Auto-Switch, Backup & System Tray** - Switch between `Default`, `Gaming`, `Chill`, `Cinema`, `Thermals`, and `Focus` (create, rename, safely delete with confirmation, or link Start Menu apps/games via **Apps** for automatic switching), back up/restore all settings and profiles as `.json` in Settings, and control lights on/off, brightness, and profiles (with active checkmarks) right from the Optical Glass system tray menu.
 - **🔌 Exact-Match Keyboard Plugins & Auto Background Updater** - Automatically ignores mice (USB, 2.4GHz, Bluetooth), highlights missing external keyboard plugins via a red Settings dot, installs only exact `VID:PID`-compatible plugins (with direct GitHub issue reporting), includes 1-click **Copy Diagnostics**, and automatically downloads GitHub updates in the background (highlighting Settings green with a 1-click **Restart to update** button).
 
 ---
@@ -52,7 +52,7 @@ OEM lighting suites are often heavy, slow, and locked to a single brand. **Aura 
 | **Wallpaper Sync** | Extracts distinct vibrant colors from your Windows 11 desktop wallpaper |
 | **Screen Ambilight** | Real-time primary monitor color sampling (`Smooth Average`, `Vibrant Boost`, `Fast Reactive`) |
 | **System Health** | Real-time per-key progress meter and smooth color gradient driven by **GPU Temp**, **CPU Load**, or **Battery %** |
-| **Keystroke Reactive** | Instant `10 ms` detection with `Single Key Fade`, `Horizontal Wave`, `Ripple Burst`, and `Ambient Flash` |
+| **Keystroke Reactive** | Instant `10 ms` detection with accurate numpad, 100-key/full-size shortcut, and left/right modifier syncing across `Single Key Fade`, `Horizontal Wave`, `Ripple Burst`, and `Ambient Flash` |
 
 ---
 

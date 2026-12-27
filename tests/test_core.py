@@ -384,6 +384,60 @@ class TestCore(unittest.TestCase):
         self.assertIn("3554", issue_url)
         self.assertIn("FA08", issue_url)
 
+    def test_numpad_and_100key_reactive_mapping(self) -> None:
+        from types import SimpleNamespace
+        from aura_studio.sensors.keyboard_hook import KeystrokeSensor, resolve_win32_vk
+
+        # Numpad digits & operators with NumLock ON
+        for i in range(10):
+            self.assertEqual(resolve_win32_vk(0x60 + i, extended=False), f"NP{i}")
+        self.assertEqual(resolve_win32_vk(0x6A), "NP*")
+        self.assertEqual(resolve_win32_vk(0x6B), "NP+")
+        self.assertEqual(resolve_win32_vk(0x6D), "NP-")
+        self.assertEqual(resolve_win32_vk(0x6E), "NP.")
+        self.assertEqual(resolve_win32_vk(0x6F), "NP/")
+        self.assertEqual(resolve_win32_vk(0x90), "NLOCK")
+
+        # Shared VKs: extended=True -> dedicated nav / NPENT; extended=False -> numpad nav / ENTER
+        self.assertEqual(resolve_win32_vk(0x0D, extended=False), "ENTER")
+        self.assertEqual(resolve_win32_vk(0x0D, extended=True), "NPENT")
+        self.assertEqual(resolve_win32_vk(0x24, extended=True), "HOME")
+        self.assertEqual(resolve_win32_vk(0x24, extended=False), "NP7")
+        self.assertEqual(resolve_win32_vk(0x23, extended=True), "END")
+        self.assertEqual(resolve_win32_vk(0x23, extended=False), "NP1")
+        self.assertEqual(resolve_win32_vk(0x21, extended=True), "PGUP")
+        self.assertEqual(resolve_win32_vk(0x21, extended=False), "NP9")
+        self.assertEqual(resolve_win32_vk(0x22, extended=True), "PGDN")
+        self.assertEqual(resolve_win32_vk(0x22, extended=False), "NP3")
+        self.assertEqual(resolve_win32_vk(0x2D, extended=True), "INS")
+        self.assertEqual(resolve_win32_vk(0x2D, extended=False), "NP0")
+        self.assertEqual(resolve_win32_vk(0x2E, extended=True), "DEL")
+        self.assertEqual(resolve_win32_vk(0x2E, extended=False), "NP.")
+        self.assertEqual(resolve_win32_vk(0x0C, extended=False), "NP5")
+
+        # Left/Right modifiers disambiguated cleanly (and AltGr fake LCtrl ignored)
+        self.assertEqual(resolve_win32_vk(0xA2, extended=False), "CTRL")
+        self.assertEqual(resolve_win32_vk(0xA3, extended=True), "RCTRL")
+        self.assertEqual(resolve_win32_vk(0xA2, extended=True), "RCTRL")
+        self.assertEqual(resolve_win32_vk(0x11, extended=True), "RCTRL")
+        self.assertEqual(resolve_win32_vk(0xA2, extended=False, scan_code=0x21D), "")
+        self.assertEqual(resolve_win32_vk(0xA4, extended=False), "ALT")
+        self.assertEqual(resolve_win32_vk(0xA5, extended=True), "RALT")
+        self.assertEqual(resolve_win32_vk(0xA0, scan_code=0x2A), "LSHIFT")
+        self.assertEqual(resolve_win32_vk(0xA1, scan_code=0x36), "RSHIFT")
+
+        # Extra 100-key / full-size keys
+        self.assertEqual(resolve_win32_vk(0x2C), "PRTSC")
+        self.assertEqual(resolve_win32_vk(0x91), "SCRLK")
+        self.assertEqual(resolve_win32_vk(0x13), "PAUSE")
+        self.assertEqual(resolve_win32_vk(0x5D), "MENU")
+
+        # pynput fallback checks VK before char so numpad 7 doesn't collide with top-row 7
+        fake_np7 = SimpleNamespace(char="7", vk=0x67, name=None)
+        self.assertEqual(KeystrokeSensor._normalize_key(fake_np7), "NP7")
+        fake_nlock = SimpleNamespace(char=None, vk=None, name="num_lock")
+        self.assertEqual(KeystrokeSensor._normalize_key(fake_nlock), "NLOCK")
+
     def test_atkacpi_invalid_handle_rejected(self) -> None:
         import ctypes.wintypes as wintypes
         from unittest.mock import patch

@@ -1,8 +1,10 @@
 """Settings & Devices dialog for Aura Studio."""
 
+import json
 import os
 import threading
 import webbrowser
+from dataclasses import asdict
 from pathlib import Path
 from collections.abc import Callable
 
@@ -12,6 +14,7 @@ from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
     QDialog,
+    QFileDialog,
     QFrame,
     QGridLayout,
     QHBoxLayout,
@@ -25,7 +28,7 @@ from PySide6.QtWidgets import (
 )
 
 from aura_studio import __version__ as APP_VERSION
-from aura_studio.config import AppConfig, save_config, set_windows_autostart
+from aura_studio.config import AppConfig, Profile, save_config, set_windows_autostart
 from aura_studio.hardware import RGBController
 from aura_studio.hardware.controller import list_usb_hid_keyboards
 from aura_studio.hardware.plugin_manager import (
@@ -55,6 +58,7 @@ class SettingsDialog(QDialog):
         controller: RGBController,
         on_status_changed: Callable[[], None] | None = None,
         on_fps_changed: Callable[[int], None] | None = None,
+        on_config_imported: Callable[[], None] | None = None,
         cached_update: UpdateCheckResult | None = None,
         downloaded_update_path: Path | None = None,
         downloading_update: bool = False,
@@ -67,6 +71,7 @@ class SettingsDialog(QDialog):
         self.controller = controller
         self._on_status_changed = on_status_changed
         self._on_fps_changed = on_fps_changed
+        self._on_config_imported = on_config_imported
         self._pending_update: UpdateCheckResult | None = None
         self._downloaded_update_path: Path | None = (
             downloaded_update_path if (downloaded_update_path and downloaded_update_path.exists()) else None
@@ -79,8 +84,8 @@ class SettingsDialog(QDialog):
 
         self.setWindowTitle("Aura Studio - Devices & Settings")
         self.setWindowIcon(create_aura_logo_icon(32))
-        self.resize(980, 540)
-        self.setMinimumSize(720, 440)
+        self.resize(960, 560)
+        self.setMinimumSize(780, 480)
         self.setStyleSheet(get_aura_qss())
 
         self._build_ui()
@@ -113,24 +118,49 @@ class SettingsDialog(QDialog):
             QTimer.singleShot(150, self._prompt_unsupported_device_dialog)
         apply_expo_reveal(self, duration_ms=900)
 
+    @staticmethod
+    def _make_divider() -> QFrame:
+        line = QFrame()
+        line.setFixedHeight(1)
+        line.setStyleSheet("background: rgba(255, 255, 255, 18); border: none;")
+        return line
+
     def _build_ui(self) -> None:
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(20, 16, 20, 16)
-        lay.setSpacing(16)
+        lay.setContentsMargins(22, 18, 22, 16)
+        lay.setSpacing(14)
 
-        cols = QHBoxLayout()
-        cols.setSpacing(16)
-        cols.addWidget(self._build_devices_tab(), 3)
-        cols.addWidget(self._build_app_settings_tab(), 2)
-        lay.addLayout(cols, 1)
+        panel = QFrame()
+        panel.setObjectName("SubCard")
+        panel_lay = QHBoxLayout(panel)
+        panel_lay.setContentsMargins(22, 18, 22, 18)
+        panel_lay.setSpacing(24)
+
+        panel_lay.addWidget(self._build_devices_tab(), 1)
+
+        v_div = QFrame()
+        v_div.setFixedWidth(1)
+        v_div.setStyleSheet("background: rgba(255, 255, 255, 18); border: none;")
+        panel_lay.addWidget(v_div)
+
+        panel_lay.addWidget(self._build_app_settings_tab(), 1)
+        lay.addWidget(panel, 1)
 
         foot = QHBoxLayout()
+        foot.setSpacing(12)
         diag_btn = QPushButton("Copy Diagnostics")
+        diag_btn.setFixedHeight(34)
+        diag_btn.setStyleSheet("QPushButton { border-radius: 16px; padding: 0px 16px; }")
         diag_btn.clicked.connect(self._on_copy_diagnostics)
         foot.addWidget(diag_btn)
+        ver_lbl = QLabel(f"Aura Studio v{APP_VERSION}")
+        ver_lbl.setStyleSheet("color: #7E8CA8; font-size: 11.5px; font-weight: 600;")
+        foot.addWidget(ver_lbl)
         foot.addStretch()
         close_btn = QPushButton("Done")
         close_btn.setObjectName("AccentBtn")
+        close_btn.setFixedHeight(34)
+        close_btn.setStyleSheet("QPushButton#AccentBtn { border-radius: 16px; padding: 0px 24px; }")
         close_btn.clicked.connect(self.accept)
         foot.addWidget(close_btn)
         lay.addLayout(foot)
@@ -140,17 +170,26 @@ class SettingsDialog(QDialog):
         tab.setStyleSheet("background: transparent;")
         lay = QVBoxLayout(tab)
         lay.setContentsMargins(0, 0, 0, 0)
-        lay.setSpacing(12)
+        lay.setSpacing(10)
 
-        # Target + Built-in card
-        top_card = QFrame()
-        top_card.setObjectName("SubCard")
-        top_lay = QVBoxLayout(top_card)
-        top_lay.setContentsMargins(14, 12, 14, 12)
-        top_lay.setSpacing(8)
+        # Section 1: Hardware & Output
+        top_hdr_row = QHBoxLayout()
+        top_hdr = QLabel("HARDWARE & OUTPUT")
+        top_hdr.setObjectName("SectionHeader")
+        top_hdr_row.addWidget(top_hdr)
+        top_hdr_row.addStretch()
+        rescan_btn = QPushButton("Re-scan Hardware")
+        rescan_btn.setObjectName("CyanGlassBtn")
+        rescan_btn.setFixedHeight(28)
+        rescan_btn.setStyleSheet("QPushButton#CyanGlassBtn { border-radius: 13px; padding: 0px 12px; font-size: 11px; }")
+        rescan_btn.clicked.connect(self._on_rescan)
+        top_hdr_row.addWidget(rescan_btn)
+        lay.addLayout(top_hdr_row)
 
         tgt_row = QHBoxLayout()
-        tgt_row.addWidget(QLabel("Output Target:"))
+        tgt_row.setSpacing(10)
+        tgt_lbl = QLabel("Output Target:")
+        tgt_lbl.setFixedWidth(96)
         self.target_combo = LiquidComboBox()
         self.target_combo.addItem("All Devices (Built-in + External)", "all")
         self.target_combo.addItem("External RGB Keyboards Only", "external")
@@ -159,57 +198,73 @@ class SettingsDialog(QDialog):
         if idx >= 0:
             self.target_combo.setCurrentIndex(idx)
         self.target_combo.currentIndexChanged.connect(self._on_target_changed)
+        tgt_row.addWidget(tgt_lbl)
         tgt_row.addWidget(self.target_combo, 1)
-
-        rescan_btn = QPushButton("Re-scan Hardware")
-        rescan_btn.setObjectName("CyanGlassBtn")
-        rescan_btn.clicked.connect(self._on_rescan)
-        tgt_row.addWidget(rescan_btn)
-        top_lay.addLayout(tgt_row)
+        lay.addLayout(tgt_row)
 
         self.builtin_lbl = QLabel("Built-in Backlight: Checking...")
-        self.builtin_lbl.setStyleSheet("color:#C2CDE0; font-size:12px;")
-        top_lay.addWidget(self.builtin_lbl)
-
+        self.builtin_lbl.setStyleSheet("color:#DCE4F2; font-size:12px;")
+        lay.addWidget(self.builtin_lbl)
         self.usb_lbl = QLabel("Connected Keyboards: Scanning...")
         self.usb_lbl.setWordWrap(True)
-        self.usb_lbl.setStyleSheet("color:#8E9EBC; font-size:12px;")
-        top_lay.addWidget(self.usb_lbl)
-        lay.addWidget(top_card)
+        self.usb_lbl.setStyleSheet("color:#8E9EBC; font-size:11.5px;")
+        lay.addWidget(self.usb_lbl)
 
-        # External RGB Keyboards & 1-Click Plugins card
-        ext_card = QFrame()
-        ext_card.setObjectName("SubCard")
-        ext_lay = QVBoxLayout(ext_card)
-        ext_lay.setContentsMargins(14, 12, 14, 12)
-        ext_lay.setSpacing(8)
+        lay.addSpacing(2)
+        lay.addWidget(self._make_divider())
+        lay.addSpacing(2)
 
+        # Section 2: External Keyboards & Plugins
         hdr_row = QHBoxLayout()
-        hdr = QLabel("EXTERNAL KEYBOARDS & PLUGINS (USB / 2.4GHz / BT)")
+        hdr = QLabel("EXTERNAL KEYBOARDS & PLUGINS")
         hdr.setObjectName("SectionHeader")
         hdr_row.addWidget(hdr)
         hdr_row.addStretch()
 
-        self.download_plugins_btn = QPushButton("Download Needed Plugins")
+        self.download_plugins_btn = QPushButton("Download Plugins")
         self.download_plugins_btn.setObjectName("VioletGlassBtn")
+        self.download_plugins_btn.setFixedHeight(26)
+        self.download_plugins_btn.setStyleSheet("QPushButton#VioletGlassBtn { border-radius: 12px; padding: 0px 12px; font-size: 11px; }")
         self.download_plugins_btn.clicked.connect(self._on_download_plugins)
         hdr_row.addWidget(self.download_plugins_btn)
-        ext_lay.addLayout(hdr_row)
+        lay.addLayout(hdr_row)
 
         self.device_list = QListWidget()
         self.device_list.setWordWrap(True)
-        self.device_list.itemChanged.connect(self._on_device_item_toggled)
-        ext_lay.addWidget(self.device_list, 1)
-
-        tip = QLabel(
-            "Aura Studio natively supports HID LampArray, QMK/VIA, Hydra 10, Logitech HID++, "
-            "ASUS, Razer, Corsair, SteelSeries, and HyperX. Other devices can download their plugin in 1 click."
+        self.device_list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.device_list.setMinimumHeight(140)
+        self.device_list.setStyleSheet(
+            "QListWidget { background: rgba(10, 14, 22, 130); border: 1px solid rgba(255, 255, 255, 16); "
+            "border-radius: 10px; padding: 6px; color: #DCE4F2; font-size: 12px; }"
         )
-        tip.setWordWrap(True)
-        tip.setStyleSheet("color:#7E8CA8; font-size:11px;")
-        ext_lay.addWidget(tip)
+        self.device_list.itemChanged.connect(self._on_device_item_toggled)
+        lay.addWidget(self.device_list, 1)
 
-        lay.addWidget(ext_card, 1)
+        lay.addSpacing(2)
+        lay.addWidget(self._make_divider())
+        lay.addSpacing(2)
+
+        # Section 3: Backup & Restore
+        bak_hdr = QLabel("BACKUP & RESTORE")
+        bak_hdr.setObjectName("SectionHeader")
+        lay.addWidget(bak_hdr)
+
+        bak_row = QHBoxLayout()
+        bak_row.setSpacing(10)
+        import_btn = QPushButton("Import Backup")
+        import_btn.setFixedHeight(32)
+        import_btn.setStyleSheet("QPushButton { border-radius: 15px; padding: 0px 18px; }")
+        import_btn.setToolTip("Restore all settings and profiles from a .json backup")
+        import_btn.clicked.connect(self._on_import_backup)
+        export_btn = QPushButton("Export Backup")
+        export_btn.setFixedHeight(32)
+        export_btn.setStyleSheet("QPushButton { border-radius: 15px; padding: 0px 18px; }")
+        export_btn.setToolTip("Save all settings and profiles to a .json backup")
+        export_btn.clicked.connect(self._on_export_backup)
+        bak_row.addWidget(import_btn)
+        bak_row.addWidget(export_btn)
+        bak_row.addStretch()
+        lay.addLayout(bak_row)
         return tab
 
     def _build_app_settings_tab(self) -> QWidget:
@@ -217,47 +272,46 @@ class SettingsDialog(QDialog):
         tab.setStyleSheet("background: transparent;")
         lay = QVBoxLayout(tab)
         lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(10)
 
-        card = QFrame()
-        card.setObjectName("SubCard")
-        c_lay = QVBoxLayout(card)
-        c_lay.setContentsMargins(16, 14, 16, 14)
-        c_lay.setSpacing(10)
-
-        hdr = QLabel(f"APPLICATION & STARTUP (v{APP_VERSION})")
+        # Section 1: Application & Startup
+        hdr = QLabel("APPLICATION & STARTUP")
         hdr.setObjectName("SectionHeader")
-        c_lay.addWidget(hdr)
+        lay.addWidget(hdr)
 
         self.autostart_chk = QCheckBox("Start Aura Studio automatically with Windows")
         self.autostart_chk.setChecked(self.cfg.auto_start)
         self.autostart_chk.toggled.connect(self._on_autostart_toggled)
-        c_lay.addWidget(self.autostart_chk)
+        lay.addWidget(self.autostart_chk)
 
         self.tray_chk = QCheckBox("Minimize to System Tray when closing window")
         self.tray_chk.setChecked(self.cfg.minimize_to_tray)
         self.tray_chk.toggled.connect(self._on_tray_toggled)
-        c_lay.addWidget(self.tray_chk)
+        lay.addWidget(self.tray_chk)
 
         self.start_min_chk = QCheckBox("Start minimized to System Tray")
         self.start_min_chk.setChecked(self.cfg.start_minimized)
         self.start_min_chk.toggled.connect(self._on_start_min_toggled)
-        c_lay.addWidget(self.start_min_chk)
+        lay.addWidget(self.start_min_chk)
 
         self.screen_power_chk = QCheckBox("Turn off keyboard lights when screen turns off / sleeps")
         self.screen_power_chk.setChecked(self.cfg.follow_screen_power)
         self.screen_power_chk.toggled.connect(self._on_screen_power_toggled)
-        c_lay.addWidget(self.screen_power_chk)
+        lay.addWidget(self.screen_power_chk)
 
-        sep1 = QFrame()
-        sep1.setFixedHeight(1)
-        sep1.setStyleSheet("background: rgba(255, 255, 255, 22); border: none;")
-        c_lay.addSpacing(2)
-        c_lay.addWidget(sep1)
-        c_lay.addSpacing(2)
+        self.app_switch_chk = QCheckBox("Auto-switch profile for linked apps / games")
+        self.app_switch_chk.setChecked(self.cfg.app_auto_switch)
+        self.app_switch_chk.toggled.connect(self._on_app_switch_toggled)
+        lay.addWidget(self.app_switch_chk)
 
+        lay.addSpacing(4)
+        lay.addWidget(self._make_divider())
+        lay.addSpacing(4)
+
+        # Section 2: Display & Performance
         disp_hdr = QLabel("DISPLAY & PERFORMANCE")
         disp_hdr.setObjectName("SectionHeader")
-        c_lay.addWidget(disp_hdr)
+        lay.addWidget(disp_hdr)
 
         grid = QGridLayout()
         grid.setHorizontalSpacing(14)
@@ -290,26 +344,28 @@ class SettingsDialog(QDialog):
         self.layout_combo.setCurrentIndex(l_idx)
         self.layout_combo.currentIndexChanged.connect(self._on_layout_combo_changed)
         grid.addWidget(self.layout_combo, 1, 1)
-        c_lay.addLayout(grid)
+        lay.addLayout(grid)
 
-        sep2 = QFrame()
-        sep2.setFixedHeight(1)
-        sep2.setStyleSheet("background: rgba(255, 255, 255, 22); border: none;")
-        c_lay.addSpacing(2)
-        c_lay.addWidget(sep2)
-        c_lay.addSpacing(2)
+        lay.addSpacing(4)
+        lay.addWidget(self._make_divider())
+        lay.addSpacing(4)
 
+        # Section 3: Software Updates
         upd_hdr = QLabel("SOFTWARE UPDATES")
         upd_hdr.setObjectName("SectionHeader")
-        c_lay.addWidget(upd_hdr)
+        lay.addWidget(upd_hdr)
 
         upd_row = QHBoxLayout()
         upd_row.setSpacing(12)
         self.check_update_btn = QPushButton("Check for Updates")
         self.check_update_btn.setObjectName("BlueGlassBtn")
+        self.check_update_btn.setFixedHeight(32)
+        self.check_update_btn.setStyleSheet("QPushButton#BlueGlassBtn { border-radius: 15px; padding: 0px 18px; }")
         self.check_update_btn.clicked.connect(self._on_check_updates_clicked)
         self.update_action_btn = QPushButton("Restart to update")
         self.update_action_btn.setObjectName("UpdateReadyBtn")
+        self.update_action_btn.setFixedHeight(32)
+        self.update_action_btn.setStyleSheet("QPushButton#UpdateReadyBtn { border-radius: 15px; padding: 0px 18px; }")
         self.update_action_btn.setVisible(False)
         self.update_action_btn.clicked.connect(self._on_update_action_clicked)
         self.update_status_lbl = QLabel(f"Current: v{APP_VERSION}")
@@ -317,10 +373,9 @@ class SettingsDialog(QDialog):
         upd_row.addWidget(self.check_update_btn)
         upd_row.addWidget(self.update_action_btn)
         upd_row.addWidget(self.update_status_lbl, 1)
-        c_lay.addLayout(upd_row)
+        lay.addLayout(upd_row)
 
-        c_lay.addStretch()
-        lay.addWidget(card)
+        lay.addStretch()
         return tab
 
     def refresh_devices(self) -> None:
@@ -549,6 +604,116 @@ class SettingsDialog(QDialog):
             sync_fn = getattr(self.parent(), "ensure_screen_sync_active", None)
             if callable(sync_fn):
                 sync_fn()
+
+    def _on_app_switch_toggled(self, checked: bool) -> None:
+        self.cfg.app_auto_switch = checked
+        save_config(self.cfg)
+
+    def _on_export_backup(self) -> None:
+        path_str, _ = QFileDialog.getSaveFileName(
+            self, "Export All Settings & Profiles", "aura_studio_backup.json", "Aura Studio Backup (*.json)"
+        )
+        if not path_str:
+            return
+        try:
+            Path(path_str).write_text(json.dumps(asdict(self.cfg), indent=2), encoding="utf-8")
+            show_glass_message(
+                self,
+                "Backup Exported",
+                f"Saved all settings and {len(self.cfg.profiles)} profiles to:\n{path_str}",
+                tone="success",
+            )
+        except Exception as exc:
+            show_glass_message(
+                self, "Export Failed", f"Could not export backup:\n{exc}", tone="danger"
+            )
+
+    def _on_import_backup(self) -> None:
+        path_str, _ = QFileDialog.getOpenFileName(
+            self, "Import All Settings & Profiles", "", "Aura Studio Backup (*.json)"
+        )
+        if not path_str:
+            return
+        try:
+            raw = json.loads(Path(path_str).read_text(encoding="utf-8"))
+            if not isinstance(raw, dict) or not isinstance(raw.get("profiles"), dict) or not raw["profiles"]:
+                raise ValueError("Invalid backup file (missing profiles).")
+
+            new_profiles: dict[str, Profile] = {}
+            for pname, pdata in raw["profiles"].items():
+                if not isinstance(pdata, dict):
+                    continue
+                prof = Profile(**{k: v for k, v in pdata.items() if k in Profile.__dataclass_fields__})
+                prof.name = str(pdata.get("name") or pname)
+                prof.brightness = max(0, min(3, int(prof.brightness)))
+                prof.speed = max(1, min(100, int(prof.speed)))
+                new_profiles[prof.name] = prof
+
+            if not new_profiles:
+                raise ValueError("Backup file contained no valid profiles.")
+
+            self.cfg.profiles = new_profiles
+            active = str(raw.get("active_profile", ""))
+            self.cfg.active_profile = active if active in new_profiles else next(iter(new_profiles))
+            self.cfg.minimize_to_tray = bool(raw.get("minimize_to_tray", self.cfg.minimize_to_tray))
+            self.cfg.start_minimized = bool(raw.get("start_minimized", self.cfg.start_minimized))
+            self.cfg.auto_start = bool(raw.get("auto_start", self.cfg.auto_start))
+            self.cfg.follow_screen_power = bool(raw.get("follow_screen_power", self.cfg.follow_screen_power))
+            self.cfg.app_auto_switch = bool(raw.get("app_auto_switch", self.cfg.app_auto_switch))
+            target = str(raw.get("device_target", self.cfg.device_target))
+            if target in ("all", "builtin", "external"):
+                self.cfg.device_target = target
+            self.cfg.preview_layout = str(raw.get("preview_layout", self.cfg.preview_layout))
+            if isinstance(raw.get("disabled_devices"), list):
+                self.cfg.disabled_devices = [str(x) for x in raw["disabled_devices"]]
+            self.cfg.fps_limit = int(raw.get("fps_limit", self.cfg.fps_limit))
+
+            set_windows_autostart(self.cfg.auto_start, start_minimized=self.cfg.start_minimized)
+            save_config(self.cfg)
+
+            # Sync Settings dialog widgets to imported values without triggering redundant saves
+            for w in (
+                self.autostart_chk, self.tray_chk, self.start_min_chk,
+                self.screen_power_chk, self.app_switch_chk,
+                self.target_combo, self.fps_combo, self.layout_combo,
+            ):
+                w.blockSignals(True)
+            try:
+                self.autostart_chk.setChecked(self.cfg.auto_start)
+                self.tray_chk.setChecked(self.cfg.minimize_to_tray)
+                self.start_min_chk.setChecked(self.cfg.start_minimized)
+                self.screen_power_chk.setChecked(self.cfg.follow_screen_power)
+                self.app_switch_chk.setChecked(self.cfg.app_auto_switch)
+                t_idx = self.target_combo.findData(self.cfg.device_target)
+                if t_idx >= 0:
+                    self.target_combo.setCurrentIndex(t_idx)
+                f_idx = self.fps_combo.findData(self.cfg.fps_limit)
+                if f_idx >= 0:
+                    self.fps_combo.setCurrentIndex(f_idx)
+                l_idx = self.layout_combo.findData(self.cfg.preview_layout)
+                if l_idx >= 0:
+                    self.layout_combo.setCurrentIndex(l_idx)
+            finally:
+                for w in (
+                    self.autostart_chk, self.tray_chk, self.start_min_chk,
+                    self.screen_power_chk, self.app_switch_chk,
+                    self.target_combo, self.fps_combo, self.layout_combo,
+                ):
+                    w.blockSignals(False)
+            self.refresh_devices()
+            if self._on_config_imported:
+                self._on_config_imported()
+
+            show_glass_message(
+                self,
+                "Backup Imported",
+                f"Restored all settings and {len(new_profiles)} profiles successfully.",
+                tone="success",
+            )
+        except Exception as exc:
+            show_glass_message(
+                self, "Import Failed", f"Could not import backup:\n{exc}", tone="danger"
+            )
 
     def _on_fps_combo_changed(self) -> None:
         fps = self.fps_combo.currentData()

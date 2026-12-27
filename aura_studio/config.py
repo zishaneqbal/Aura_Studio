@@ -51,6 +51,13 @@ MODE_STYLE_OPTIONS: dict[str, tuple[str, ...]] = {
 }
 
 RELEASE_NOTES: dict[str, list[str]] = {
+    "2.3.8": [
+        "Auto-Switch for Apps & Games: Click Apps under Profiles to link installed Start Menu apps or games so your keyboard lighting switches automatically when you open them.",
+        "Quick Tray Controls: Right-click the tray icon to turn lights on or off directly, with checkmarks showing your active profile and brightness.",
+        "Backup & Restore: Save or restore all of your settings and profiles at once from Settings.",
+        "Cleaner Settings & First-Run Guide: Redesigned Settings into a single clean layout, added always-on green dots for Caps Lock and Num Lock on the preview, and added a 5-step Welcome Tutorial for new users.",
+        "Better Keystroke Reactive Sync: Fixed numpad keys, shortcut keys, and Right Ctrl on 100-key and full-size keyboards so the preview lights the exact key you press.",
+    ],
     "2.3.7": [
         "Faster Startup: Installed Aura Studio now opens faster with no extra unpacking on every launch.",
         "Standard Windows Setup: Switched to a native Windows installer with a clean MIT License Agreement screen and smoother silent updates.",
@@ -150,6 +157,7 @@ class Profile:
     reactive_decay_ms: int = 350
     per_key_colors: dict[str, list[int]] = field(default_factory=dict)
     mode_styles: dict[str, str] = field(default_factory=dict)
+    app_exe: str = ""  # Optional comma-separated foreground .exe names for auto-switch
 
     def get_mode_style(self, mode: str | None = None) -> str:
         m = mode or self.mode
@@ -236,6 +244,8 @@ class AppConfig:
     preview_layout: str = "Auto"  # Auto | 60% | 65% | 75% | TKL | 96% | 100%
     disabled_devices: list[str] = field(default_factory=list)
     fps_limit: int = 30
+    first_run_done: bool = False
+    app_auto_switch: bool = False
     profiles: dict[str, Profile] = field(default_factory=_default_profiles)
 
 def _get_config_path() -> Path:
@@ -326,6 +336,8 @@ def load_config() -> AppConfig:
             preview_layout=str(raw.get("preview_layout", "Auto")),
             disabled_devices=list(disabled),
             fps_limit=int(raw.get("fps_limit", 30)),
+            first_run_done=bool(raw.get("first_run_done", False)),
+            app_auto_switch=bool(raw.get("app_auto_switch", False)),
             profiles=profiles,
         )
         if schema_ver < 4:
