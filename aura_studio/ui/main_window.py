@@ -13,7 +13,7 @@ from collections.abc import Callable
 
 import psutil
 
-from PySide6.QtCore import QPointF, QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QEvent, QObject, QPointF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QIcon, QPainter, QPixmap, QRadialGradient
 from PySide6.QtWidgets import (
     QApplication,
@@ -1379,33 +1379,184 @@ class MainWindow(QMainWindow):
         self._notify_tray_state()
 
     @staticmethod
-    def _discover_installed_apps() -> list[tuple[str, str]]:
-        """Discover installed apps/games strictly from Windows Start Menu shortcuts."""
+    def _read_cstr(data: bytes, offset: int, utf16: bool = False) -> str:
+        if offset <= 0 or offset >= len(data):
+            return ""
+        if utf16:
+            end = data.find(b"\x00\x00", offset)
+            while end != -1 and (end - offset) % 2 != 0:
+                end = data.find(b"\x00\x00", end + 1)
+            return data[offset:end].decode("utf-16-le", errors="ignore") if end != -1 else ""
+        end = data.find(b"\x00", offset)
+        return data[offset:end].decode("mbcs", errors="ignore") if end != -1 else ""
+
+    @classmethod
+    def _read_lnk_info_binary(cls, lnk_path: Path) -> tuple[str, str]:
+        """Pure-Python MS-SHLLINK .lnk reader returning (target_path, arguments) with zero COM."""
+        try:
+            data = lnk_path.read_bytes()
+        except OSError:
+            return "", ""
+        if len(data) < 76 or struct.unpack_from("<I", data, 0)[0] != 0x4C:
+            return "", ""
+        flags = struct.unpack_from("<I", data, 0x14)[0]
+        pos = 0x4C
+        if flags & 0x01:  # HasLinkTargetIDList
+            if pos + 2 > len(data):
+                return "", ""
+            pos += 2 + struct.unpack_from("<H", data, pos)[0]
+        target = ""
+        if flags & 0x02 and pos + 28 <= len(data):  # HasLinkInfo
+            info_size, hdr_size, info_flags, _, base_off, _, common_off = struct.unpack_from("<7I", data, pos)
+            if info_flags & 0x01:  # VolumeIDAndLocalBasePath
+                base = cls._read_cstr(data, pos + base_off) if base_off else ""
+                suffix = cls._read_cstr(data, pos + common_off) if common_off else ""
+                if hdr_size >= 0x24 and pos + 36 <= len(data):
+                    ubase_off, ucommon_off = struct.unpack_from("<2I", data, pos + 28)
+                    if ubase_off:
+                        base = cls._read_cstr(data, pos + ubase_off, True)
+                    if ucommon_off:
+                        suffix = cls._read_cstr(data, pos + ucommon_off, True)
+                target = (base + suffix).strip()
+            pos += info_size
+        # Parse StringData sections (0x20 = COMMAND_LINE_ARGUMENTS)
+        arguments = ""
+        is_uni = bool(flags & 0x80)
+        for bit in (0x04, 0x08, 0x10, 0x20, 0x40):
+            if flags & bit:
+                if pos + 2 > len(data):
+                    break
+                cnt = struct.unpack_from("<H", data, pos)[0]
+                pos += 2
+                byte_len = cnt * (2 if is_uni else 1)
+                if pos + byte_len > len(data):
+                    break
+                if bit == 0x20:
+                    raw_args = data[pos:pos + byte_len]
+                    arguments = raw_args.decode("utf-16-le" if is_uni else "mbcs", errors="ignore").strip()
+                pos += byte_len
+        if not target:
+            while pos + 8 <= len(data):
+                bsize, bsig = struct.unpack_from("<2I", data, pos)
+                if bsize < 4:
+                    break
+                if bsig == 0xA0000001 and bsize >= 788 and pos + 788 <= len(data):
+                    raw = cls._read_cstr(data, pos + 268, True) or cls._read_cstr(data, pos + 8, False)
+                    if raw:
+                        target = os.path.expandvars(raw).strip()
+                        break
+                pos += bsize
+        return target, arguments
+
+    @staticmethod
+    def _get_start_menu_dirs() -> list[Path]:
+        """Return existing Windows Start Menu Programs directories (all-users + current user)."""
+        candidates: list[Path] = []
+        try:
+            sh_get = ctypes.windll.shell32.SHGetFolderPathW
+            buf = ctypes.create_unicode_buffer(260)
+            for csidl in (0x0017, 0x0002):  # CSIDL_COMMON_PROGRAMS, CSIDL_PROGRAMS
+                if sh_get(None, csidl, None, 0, buf) == 0 and buf.value:
+                    candidates.append(Path(buf.value))
+        except Exception:
+            pass
+        for env_name in ("ProgramData", "APPDATA"):
+            base = os.environ.get(env_name, "")
+            if base:
+                candidates.append(Path(base) / "Microsoft" / "Windows" / "Start Menu" / "Programs")
+        seen: set[str] = set()
+        roots: list[Path] = []
+        for cand in candidates:
+            key = str(cand).lower()
+            if key in seen:
+                continue
+            seen.add(key)
+            try:
+                if cand.is_dir():
+                    roots.append(cand)
+            except OSError:
+                continue
+        return roots
+
+    @classmethod
+    def _resolve_lnk_info(cls, lnk_path: Path, shell=None) -> tuple[str, str]:
+        """Resolve a Windows .lnk shortcut to (target_path, arguments)."""
+        target, args = cls._read_lnk_info_binary(lnk_path)
+        if (not target or not args) and shell is not None:
+            try:
+                sc = shell.CreateShortCut(str(lnk_path))
+                if not target:
+                    target = str(sc.TargetPath or "").strip()
+                if not args:
+                    args = str(sc.Arguments or "").strip()
+            except Exception:
+                pass
+        return target, args
+
+    _PWA_PROXY_EXES = frozenset({"chrome_proxy.exe", "msedge_proxy.exe", "brave_proxy.exe"})
+    _BROWSER_EXES = frozenset({
+        "chrome.exe", "msedge.exe", "brave.exe", "chromium.exe", "opera.exe", "vivaldi.exe",
+    })
+
+    @classmethod
+    def _shortcut_to_app_entry(cls, disp_name: str, target: str, args: str) -> tuple[str, str] | None:
+        """Convert a Start Menu shortcut into (display_name, link_token) or None to skip."""
+        if not target.lower().endswith(".exe"):
+            return None
+        target_path = Path(target)
+        target_l = target.lower()
+        if "\\windows\\system32\\" in target_l or "\\windows\\syswow64\\" in target_l:
+            return None
+        try:
+            if not target_path.is_file():
+                return None
+        except OSError:
+            return None
+
+        exe = target_path.name
+        exe_l = exe.lower()
+        args_l = (args or "").lower()
+        clean_disp = (disp_name or target_path.stem).strip()
+
+        # Browser Web Apps / PWAs (e.g. YouTube Music, YouTube, WhatsApp Web, Chrome Remote Desktop)
+        is_pwa = (exe_l in cls._PWA_PROXY_EXES) or (
+            exe_l in cls._BROWSER_EXES and ("--app-id=" in args_l or "--app=" in args_l)
+        )
+        if is_pwa:
+            clean_token = clean_disp.replace(",", " ").strip()
+            if not clean_token:
+                return None
+            return clean_disp, f"app:{clean_token}"
+
         skip_exes = {
             "unins000.exe", "uninstall.exe", "cmd.exe", "powershell.exe", "pwsh.exe",
             "conhost.exe", "explorer.exe", "control.exe", "msiexec.exe", "setup.exe",
             "regedit.exe", "taskmgr.exe", "notepad.exe", "aurastudio.exe", "aurastudio_setup.exe",
             "isuninst.exe", "update.exe", "updater.exe", "crashpad_handler.exe",
         }
+        if exe_l in skip_exes:
+            return None
+        return clean_disp, exe
+
+    @classmethod
+    def _discover_installed_apps(cls) -> list[tuple[str, str]]:
+        """Discover installed apps/games and web apps strictly from Windows Start Menu shortcuts."""
         skip_name_words = (
             "uninstall", "readme", "license", "documentation", "manual",
             "release notes", "website", "homepage", "help", "update",
         )
-        apps_by_exe: dict[str, str] = {}
+        apps_by_token: dict[str, tuple[str, str]] = {}
+        shell = None
         try:
-            import win32com.client
-            shell = win32com.client.Dispatch("WScript.Shell")
+            import pythoncom
+            import win32com.client.dynamic as _dyn
+            pythoncom.CoInitialize()
+            shell = _dyn.Dispatch("WScript.Shell")
         except Exception:
-            return []
+            shell = None
 
-        roots = [
-            Path(os.environ.get("ProgramData", "")) / "Microsoft" / "Windows" / "Start Menu" / "Programs",
-            Path(os.environ.get("APPDATA", "")) / "Microsoft" / "Windows" / "Start Menu" / "Programs",
-        ]
-        for root in roots:
+        for root in cls._get_start_menu_dirs():
             try:
-                if not root.is_dir():
-                    continue
                 lnk_files = list(root.rglob("*.lnk"))
             except OSError:
                 continue
@@ -1414,26 +1565,18 @@ class MainWindow(QMainWindow):
                 if any(w in stem_l for w in skip_name_words):
                     continue
                 try:
-                    target = str(shell.CreateShortCut(str(lnk)).TargetPath or "").strip()
-                    if not target.lower().endswith(".exe"):
+                    target, args = cls._resolve_lnk_info(lnk, shell=shell)
+                    entry = cls._shortcut_to_app_entry(lnk.stem.strip(), target, args)
+                    if entry is None:
                         continue
-                    target_path = Path(target)
-                    target_l = target.lower()
-                    # Skip Windows system folders and missing targets
-                    if "\\windows\\system32\\" in target_l or "\\windows\\syswow64\\" in target_l:
-                        continue
-                    if not target_path.is_file():
-                        continue
-                    exe = target_path.name
-                    key = exe.lower()
-                    if key in skip_exes:
-                        continue
-                    if key not in apps_by_exe:
-                        apps_by_exe[key] = lnk.stem.strip() or exe
+                    disp, token = entry
+                    tkey = token.lower()
+                    if tkey not in apps_by_token:
+                        apps_by_token[tkey] = (disp, token)
                 except Exception:
                     continue
 
-        return sorted(((disp, exe) for exe, disp in apps_by_exe.items()), key=lambda x: x[0].lower())
+        return sorted(apps_by_token.values(), key=lambda x: x[0].lower())
 
     def _on_link_profile_app(self) -> None:
         prof = self.active_profile
@@ -1468,7 +1611,7 @@ class MainWindow(QMainWindow):
         lay.addWidget(search_box)
 
         app_list = QListWidget()
-        app_list.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        app_list.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         app_list.setStyleSheet(
             "QListWidget { background: rgba(14,18,28,220); border: 1px solid rgba(255,255,255,26); "
             "border-radius: 10px; padding: 4px; color: #E2E8F0; font-size: 12px; outline: none; } "
@@ -1484,7 +1627,7 @@ class MainWindow(QMainWindow):
         exe_row = QHBoxLayout()
         exe_row.setSpacing(8)
         exe_input = QLineEdit(prof.app_exe)
-        exe_input.setPlaceholderText("e.g. valorant.exe, vlc.exe")
+        exe_input.setPlaceholderText("e.g. valorant.exe, vlc.exe, app:YouTube Music")
         browse_btn = QPushButton("Browse...")
         browse_btn.setFixedHeight(34)
         browse_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
@@ -1494,24 +1637,87 @@ class MainWindow(QMainWindow):
         lay.addLayout(exe_row)
 
         installed = self._discover_installed_apps()
-        for disp, exe in installed:
-            item = QListWidgetItem(f"{disp}  ({exe})")
-            item.setData(Qt.ItemDataRole.UserRole, exe)
+        if not installed:
+            empty_it = QListWidgetItem("No Start Menu app shortcuts found. Use Browse... below to pick an app or .exe.")
+            empty_it.setFlags(Qt.ItemFlag.NoItemFlags)
+            app_list.addItem(empty_it)
+        for disp, token in installed:
+            suffix = "Web App" if token.lower().startswith("app:") else token
+            item = QListWidgetItem(f"{disp}  ({suffix})")
+            item.setData(Qt.ItemDataRole.UserRole, token)
             item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
             item.setCheckState(
-                Qt.CheckState.Checked if exe.lower() in selected_exes else Qt.CheckState.Unchecked
+                Qt.CheckState.Checked if token.lower() in selected_exes else Qt.CheckState.Unchecked
             )
             app_list.addItem(item)
 
-        def _sync_input_from_checks() -> None:
-            checked = []
+        def _select_first_visible() -> None:
             for i in range(app_list.count()):
                 it = app_list.item(i)
+                if it is not None and not it.isHidden() and (it.flags() & Qt.ItemFlag.ItemIsSelectable):
+                    app_list.setCurrentRow(i)
+                    app_list.scrollToItem(it)
+                    return
+
+        def _move_selection(delta: int) -> None:
+            visible_rows = [
+                i for i in range(app_list.count())
+                if (it := app_list.item(i)) is not None
+                and not it.isHidden()
+                and bool(it.flags() & Qt.ItemFlag.ItemIsSelectable)
+            ]
+            if not visible_rows:
+                return
+            cur_row = app_list.currentRow()
+            if cur_row not in visible_rows:
+                nxt = visible_rows[0] if delta >= 0 else visible_rows[-1]
+            else:
+                pos_idx = visible_rows.index(cur_row)
+                nxt = visible_rows[max(0, min(len(visible_rows) - 1, pos_idx + delta))]
+            app_list.setCurrentRow(nxt)
+            app_list.scrollToItem(app_list.item(nxt))
+
+        class _KeyNavFilter(QObject):
+            def eventFilter(self, obj, event) -> bool:
+                if event.type() == QEvent.Type.KeyPress:
+                    key = event.key()
+                    if obj is search_box and key in (Qt.Key.Key_Down, Qt.Key.Key_Up):
+                        _move_selection(1 if key == Qt.Key.Key_Down else -1)
+                        app_list.setFocus()
+                        return True
+                    if obj is app_list and key in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
+                        it = app_list.currentItem()
+                        if it is not None and (it.flags() & Qt.ItemFlag.ItemIsUserCheckable):
+                            it.setCheckState(
+                                Qt.CheckState.Unchecked
+                                if it.checkState() == Qt.CheckState.Checked
+                                else Qt.CheckState.Checked
+                            )
+                            return True
+                return False
+
+        nav_filter = _KeyNavFilter(dlg)
+        search_box.installEventFilter(nav_filter)
+        app_list.installEventFilter(nav_filter)
+        _select_first_visible()
+
+        def _sync_input_from_checks() -> None:
+            known_tokens: set[str] = set()
+            checked: list[str] = []
+            for i in range(app_list.count()):
+                it = app_list.item(i)
+                if it is None:
+                    continue
+                tok = it.data(Qt.ItemDataRole.UserRole)
+                if not tok:
+                    continue
+                tok_str = str(tok)
+                known_tokens.add(tok_str.lower())
                 if it.checkState() == Qt.CheckState.Checked:
-                    checked.append(str(it.data(Qt.ItemDataRole.UserRole)))
+                    checked.append(tok_str)
             manual = [
                 p.strip() for p in exe_input.text().split(",")
-                if p.strip() and p.strip().lower() not in {str(app_list.item(i).data(Qt.ItemDataRole.UserRole)).lower() for i in range(app_list.count())}
+                if p.strip() and p.strip().lower() not in known_tokens
             ]
             combined = list(dict.fromkeys(checked + manual))
             exe_input.setText(", ".join(combined))
@@ -1523,21 +1729,13 @@ class MainWindow(QMainWindow):
             for i in range(app_list.count()):
                 it = app_list.item(i)
                 it.setHidden(bool(q) and q not in it.text().lower())
+            _select_first_visible()
 
         search_box.textChanged.connect(_filter_list)
 
         def _browse_exe() -> None:
-            start_menu_dir = ""
-            for base in (os.environ.get("ProgramData", ""), os.environ.get("APPDATA", "")):
-                if not base:
-                    continue
-                cand = Path(base) / "Microsoft" / "Windows" / "Start Menu" / "Programs"
-                try:
-                    if cand.is_dir():
-                        start_menu_dir = str(cand)
-                        break
-                except OSError:
-                    continue
+            roots = self._get_start_menu_dirs()
+            start_menu_dir = str(roots[0]) if roots else ""
             picked, _ = QFileDialog.getOpenFileName(
                 dlg,
                 "Select App / Game Shortcut or Executable",
@@ -1547,25 +1745,34 @@ class MainWindow(QMainWindow):
             if not picked:
                 return
             resolved_path = Path(picked)
+            token_to_add = ""
             if resolved_path.suffix.lower() == ".lnk":
+                shell = None
                 try:
-                    import win32com.client
-                    shell = win32com.client.Dispatch("WScript.Shell")
-                    target = str(shell.CreateShortCut(str(resolved_path)).TargetPath or "").strip()
-                    if target.lower().endswith(".exe"):
-                        resolved_path = Path(target)
+                    import pythoncom
+                    import win32com.client.dynamic as _dyn
+                    pythoncom.CoInitialize()
+                    shell = _dyn.Dispatch("WScript.Shell")
                 except Exception:
-                    return
-            if resolved_path.suffix.lower() != ".exe":
+                    shell = None
+                target, args = self._resolve_lnk_info(resolved_path, shell=shell)
+                entry = self._shortcut_to_app_entry(resolved_path.stem.strip(), target, args)
+                if entry is not None:
+                    token_to_add = entry[1]
+                elif target.lower().endswith(".exe"):
+                    token_to_add = Path(target).name
+            elif resolved_path.suffix.lower() == ".exe":
+                token_to_add = resolved_path.name
+            if not token_to_add:
                 return
-            exe_name = resolved_path.name
             cur = [p.strip() for p in exe_input.text().split(",") if p.strip()]
-            if exe_name.lower() not in {c.lower() for c in cur}:
-                cur.append(exe_name)
+            if token_to_add.lower() not in {c.lower() for c in cur}:
+                cur.append(token_to_add)
                 exe_input.setText(", ".join(cur))
             for i in range(app_list.count()):
                 it = app_list.item(i)
-                if str(it.data(Qt.ItemDataRole.UserRole)).lower() == exe_name.lower():
+                tok = it.data(Qt.ItemDataRole.UserRole) if it is not None else None
+                if tok and str(tok).lower() == token_to_add.lower():
                     it.setCheckState(Qt.CheckState.Checked)
 
         browse_btn.clicked.connect(_browse_exe)
@@ -1597,36 +1804,50 @@ class MainWindow(QMainWindow):
             self.cfg.app_auto_switch = True
             save_config(self.cfg)
 
-    def _get_foreground_exe_name(self) -> str:
+    def _get_foreground_window_info(self) -> tuple[str, str]:
         try:
             hwnd = ctypes.windll.user32.GetForegroundWindow()
             if not hwnd:
-                return ""
+                return "", ""
             pid = wintypes.DWORD(0)
             ctypes.windll.user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
-            if not pid.value:
-                return ""
-            return psutil.Process(pid.value).name().lower()
+            exe = psutil.Process(pid.value).name().lower() if pid.value else ""
+            buf = ctypes.create_unicode_buffer(512)
+            ctypes.windll.user32.GetWindowTextW(hwnd, buf, 512)
+            return exe, (buf.value or "").strip().lower()
         except Exception:
-            return ""
+            return "", ""
 
     def _poll_foreground_app_profile(self) -> None:
         if not self.cfg.app_auto_switch:
             return
-        linked_map: dict[str, str] = {}
+        linked_exes: dict[str, str] = {}
+        linked_titles: list[tuple[str, str]] = []
         for pname, prof in self.cfg.profiles.items():
-            for raw_exe in (prof.app_exe or "").split(","):
-                exe = raw_exe.strip().lower()
-                if exe:
-                    linked_map[exe] = pname
-        if not linked_map:
+            for raw_tok in (prof.app_exe or "").split(","):
+                tok = raw_tok.strip().lower()
+                if not tok:
+                    continue
+                if tok.startswith("app:"):
+                    title_key = tok[4:].strip()
+                    if title_key:
+                        linked_titles.append((title_key, pname))
+                else:
+                    linked_exes[tok] = pname
+        if not linked_exes and not linked_titles:
             return
 
-        fg_exe = self._get_foreground_exe_name()
-        if not fg_exe:
+        fg_exe, fg_title = self._get_foreground_window_info()
+        if not fg_exe and not fg_title:
             return
 
-        matched_profile = linked_map.get(fg_exe)
+        matched_profile = linked_exes.get(fg_exe)
+        if not matched_profile and linked_titles and fg_title and fg_exe in self._BROWSER_EXES:
+            # Check longest title match first so "YouTube Music" beats "YouTube"
+            for title_key, pname in sorted(linked_titles, key=lambda x: len(x[0]), reverse=True):
+                if title_key in fg_title:
+                    matched_profile = pname
+                    break
         if matched_profile:
             if self.cfg.active_profile != matched_profile:
                 if self._pre_auto_profile is None:
