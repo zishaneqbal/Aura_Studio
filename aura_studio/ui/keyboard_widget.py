@@ -1,7 +1,9 @@
 """Interactive universal keyboard visual preview & per-key color painter."""
 
-from PySide6.QtCore import QRectF, Qt, Signal
-from PySide6.QtGui import QColor, QFont, QLinearGradient, QPainter, QPen
+import time
+
+from PySide6.QtCore import QRectF, Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QFont, QLinearGradient, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import QWidget
 
 from aura_studio.effects.layouts import KEYBOARD_LAYOUTS, is_gap_token, key_unit_width
@@ -57,6 +59,49 @@ class KeyboardWidget(QWidget):
         self._layout_id: str = "75%"
         self._key_font = QFont("Segoe UI", 8, QFont.Weight.Bold)
         self._lock_keys_active: set[str] = set()
+        self._chassis_cache: QPixmap | None = None
+        self._chassis_cache_key: tuple[int, int, float] = (0, 0, 0.0)
+        self._hovered_key: str | None = None
+        self._click_ripples: dict[str, float] = {}
+        self._ripple_timer = QTimer(self)
+        self._ripple_timer.setInterval(16)
+        self._ripple_timer.timeout.connect(self._on_ripple_tick)
+
+    def _on_ripple_tick(self) -> None:
+        now = time.monotonic()
+        expired = [k for k, ts in self._click_ripples.items() if (now - ts) >= 0.28]
+        for k in expired:
+            self._click_ripples.pop(k, None)
+        if not self._click_ripples:
+            self._ripple_timer.stop()
+        self.update()
+
+    def _get_chassis_pixmap(self, w: int, h: int) -> QPixmap:
+        dpr = max(1.0, float(self.devicePixelRatioF()))
+        key = (w, h, dpr)
+        if self._chassis_cache is not None and self._chassis_cache_key == key:
+            return self._chassis_cache
+        pm = QPixmap(int(round(w * dpr)), int(round(h * dpr)))
+        pm.setDevicePixelRatio(dpr)
+        pm.fill(QColor(0, 0, 0, 0))
+        cp = QPainter(pm)
+        cp.setRenderHint(QPainter.RenderHint.Antialiasing)
+        # Optical Liquid Glass chassis background with top specular glare & prismatic edge
+        cp.setBrush(QColor(12, 15, 23, 210))
+        cp.setPen(QPen(QColor(255, 255, 255, 36), 1.4))
+        cp.drawRoundedRect(QRectF(1, 1, w - 2, h - 2), 14, 14)
+        rim_grad = QLinearGradient(14, 0, max(15, w - 14), 0)
+        rim_grad.setColorAt(0.0, QColor(255, 255, 255, 0))
+        rim_grad.setColorAt(0.25, QColor(147, 197, 253, 85))
+        rim_grad.setColorAt(0.50, QColor(255, 255, 255, 130))
+        rim_grad.setColorAt(0.75, QColor(147, 197, 253, 85))
+        rim_grad.setColorAt(1.0, QColor(255, 255, 255, 0))
+        cp.setPen(QPen(rim_grad, 1.4))
+        cp.drawLine(14, 2, max(14, w - 14), 2)
+        cp.end()
+        self._chassis_cache = pm
+        self._chassis_cache_key = key
+        return pm
 
     def set_lock_indicators(self, caps_on: bool, num_on: bool) -> None:
         active = set()
@@ -83,7 +128,12 @@ class KeyboardWidget(QWidget):
 
     def set_editable(self, editable: bool) -> None:
         self._per_key_editable = editable
+        self.setMouseTracking(editable)
         self.setCursor(Qt.CursorShape.PointingHandCursor if editable else Qt.CursorShape.ArrowCursor)
+        if not editable and self._hovered_key is not None:
+            self._hovered_key = None
+            self.setToolTip("")
+            self.update()
 
     def update_colors(
         self,
@@ -131,12 +181,37 @@ class KeyboardWidget(QWidget):
                     self._key_rects.append((key_name, QRectF(x + gap * 0.5, y, kw, kh)))
                 x += slot_w
 
+    def mouseMoveEvent(self, event) -> None:
+        if not self._per_key_editable:
+            return
+        pos = event.position()
+        hit: str | None = None
+        for key_name, rect in self._key_rects:
+            if rect.contains(pos):
+                hit = key_name
+                break
+        if hit != self._hovered_key:
+            self._hovered_key = hit
+            self.setToolTip(f"Click to paint {hit}" if hit else "")
+            self.update()
+
+    def leaveEvent(self, event) -> None:
+        if self._hovered_key is not None:
+            self._hovered_key = None
+            self.setToolTip("")
+            self.update()
+        super().leaveEvent(event)
+
     def mousePressEvent(self, event) -> None:
         if not self._per_key_editable or event.button() != Qt.MouseButton.LeftButton:
             return
         pos = event.position()
         for key_name, rect in self._key_rects:
             if rect.contains(pos):
+                self._click_ripples[key_name] = time.monotonic()
+                if not self._ripple_timer.isActive():
+                    self._ripple_timer.start()
+                self.update()
                 self.keyClicked.emit(key_name)
                 break
 
@@ -149,23 +224,14 @@ class KeyboardWidget(QWidget):
         if (w, h) != self._cached_size:
             self._rebuild_geometry(w, h)
 
-        # Optical Liquid Glass chassis background with top specular glare & prismatic edge
-        painter.setBrush(QColor(12, 15, 23, 210))
-        painter.setPen(QPen(QColor(255, 255, 255, 36), 1.4))
-        painter.drawRoundedRect(QRectF(1, 1, w - 2, h - 2), 14, 14)
-        rim_grad = QLinearGradient(14, 0, max(15, w - 14), 0)
-        rim_grad.setColorAt(0.0, QColor(255, 255, 255, 0))
-        rim_grad.setColorAt(0.25, QColor(147, 197, 253, 85))
-        rim_grad.setColorAt(0.50, QColor(255, 255, 255, 130))
-        rim_grad.setColorAt(0.75, QColor(147, 197, 253, 85))
-        rim_grad.setColorAt(1.0, QColor(255, 255, 255, 0))
-        painter.setPen(QPen(rim_grad, 1.4))
-        painter.drawLine(14, 2, max(14, w - 14), 2)
+        # Blit cached Optical Liquid Glass chassis background
+        painter.drawPixmap(0, 0, self._get_chassis_pixmap(w, h))
 
         painter.setFont(self._key_font)
         scale = self._brightness
         border_alpha = 65 + int(190 * scale)
         text_alpha = 115 + int(140 * scale)
+        now = time.monotonic() if self._click_ripples else 0.0
 
         for key_name, rect in self._key_rects:
             raw_rgb = self._per_key_map.get(key_name, self._zone_color)
@@ -173,6 +239,7 @@ class KeyboardWidget(QWidget):
             g = int(raw_rgb[1] * scale)
             b = int(raw_rgb[2] * scale)
 
+            is_hovered = self._per_key_editable and key_name == self._hovered_key
             glow = QColor(max(38, r), max(44, g), max(58, b), border_alpha)
             fill = QColor(
                 18 + int(r * 0.45),
@@ -181,16 +248,31 @@ class KeyboardWidget(QWidget):
                 215,
             )
             painter.setBrush(fill)
-            painter.setPen(QPen(glow, 1.35))
+            if is_hovered:
+                painter.setPen(QPen(QColor(225, 240, 255, 235), 1.9))
+            else:
+                painter.setPen(QPen(glow, 1.35))
             painter.drawRoundedRect(rect, 6, 6)
             # Subtle top glass specular highlight on each keycap
-            painter.setPen(QPen(QColor(255, 255, 255, 42 + int(45 * scale)), 1.0))
+            painter.setPen(QPen(QColor(255, 255, 255, 78 if is_hovered else (42 + int(45 * scale))), 1.0))
             painter.drawLine(
                 int(rect.left() + 4),
                 int(rect.top() + 1),
                 int(rect.right() - 4),
                 int(rect.top() + 1),
             )
+
+            # Click ripple feedback in editable mode
+            rip_ts = self._click_ripples.get(key_name)
+            if rip_ts is not None:
+                prog = (now - rip_ts) / 0.28
+                if 0.0 <= prog < 1.0:
+                    ease = 1.0 - (1.0 - prog) ** 3
+                    grow = ease * 3.5
+                    alpha = int((1.0 - ease) * 210)
+                    painter.setBrush(QColor(255, 255, 255, int(alpha * 0.25)))
+                    painter.setPen(QPen(QColor(225, 240, 255, alpha), 1.6))
+                    painter.drawRoundedRect(rect.adjusted(-grow, -grow, grow, grow), 6 + grow * 0.4, 6 + grow * 0.4)
 
             painter.setPen(QColor(235, 242, 252, text_alpha))
             label = _KEY_DISPLAY_LABELS.get(key_name, key_name if len(key_name) <= 5 else key_name[:4])

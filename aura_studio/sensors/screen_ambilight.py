@@ -1,6 +1,7 @@
 """Fast screen color sampling for Screen Ambilight mode using mss + numpy."""
 
 import colorsys
+import importlib
 import time
 
 import numpy as np
@@ -21,6 +22,17 @@ class ScreenAmbilightSensor:
             return True
         try:
             import mss  # type: ignore
+
+            # Disable GDI CAPTUREBLT on Windows so rapid BitBlt grabs do not make
+            # the mouse cursor flicker (notably over sliders and hand cursors).
+            # mss 10+ defines CAPTUREBLT in mss.windows.gdi; older versions in mss.windows.
+            for mod_name in ("mss.windows.gdi", "mss.windows"):
+                try:
+                    mod = importlib.import_module(mod_name)
+                    if hasattr(mod, "CAPTUREBLT"):
+                        setattr(mod, "CAPTUREBLT", 0)
+                except Exception:
+                    pass
 
             self._sct = mss.mss()
             return True

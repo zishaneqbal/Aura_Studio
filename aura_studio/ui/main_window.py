@@ -65,6 +65,7 @@ from .theme import (
     create_aura_logo_icon,
     create_aura_logo_pixmap,
     create_gear_icon,
+    fade_in_widget,
     get_aura_qss,
     prompt_glass_text,
     show_glass_message,
@@ -121,9 +122,13 @@ class LiquidBackdrop(QWidget):
         self._last_render = 0.0
         self._cache: QPixmap | None = None
 
-    def set_accent(self, rgb: tuple[int, int, int], brightness: float = 1.0) -> None:
-        self._accent = rgb
-        self._brightness = max(0.0, min(1.0, float(brightness)))
+    def set_accent(self, rgb: tuple[int, int, int], brightness: float = 1.0) -> bool:
+        b = max(0.0, min(1.0, float(brightness)))
+        changed = (rgb != self._accent) or (abs(b - self._brightness) >= 0.005)
+        if changed:
+            self._accent = rgb
+            self._brightness = b
+        return changed
 
     def _render_lowres(self) -> QPixmap:
         bw, bh = 96, 60
@@ -186,6 +191,7 @@ class MainWindow(QMainWindow):
     updateCheckFinished = Signal(object)
     updateDownloadProgress = Signal(int)
     updateDownloadFinished = Signal(str, str)
+    _appsDiscovered = Signal(list)
 
     def __init__(
         self,
@@ -239,8 +245,27 @@ class MainWindow(QMainWindow):
         self._update_download_pct: int = 0
         self._last_swatch_palette: tuple = ()
         self._last_stats_text: str = ""
-        self._last_hw_frame_sig: tuple | None = None
+        self._last_hw_zone_bright: tuple | None = None
+        self._last_hw_per_key_map: dict[str, tuple[int, int, int]] | None = None
+        self._last_lock_poll: float = 0.0
+        self._last_panel_mode: str = ""
+        self._audio_bar_levels: list[float] = []
+        self._last_rendered_zone: tuple[int, int, int] | None = None
+        self._last_rendered_brightness: float = 1.0
+        self._crossfade_from_zone: tuple[int, int, int] | None = None
+        self._crossfade_from_brightness: float = 1.0
+        self._crossfade_start: float = 0.0
+        self._crossfade_duration: float = 0.25
+        self._crossfade_active: bool = False
+        self._save_dirty: bool = False
+        self._save_timer = QTimer(self)
+        self._save_timer.setSingleShot(True)
+        self._save_timer.setInterval(250)
+        self._save_timer.timeout.connect(self._flush_pending_save)
         self._last_nonzero_brightness: int = max(1, int(self.active_profile.brightness))
+        self._installed_apps_cache: list[tuple[str, str]] | None = None
+        self._installed_apps_cache_ts: float = 0.0
+        self._discovering_apps: bool = False
         self._pre_auto_profile: str | None = None
         self._auto_switched_to: str | None = None
         self._on_tray_state_changed: Callable[[], None] | None = None
@@ -257,6 +282,7 @@ class MainWindow(QMainWindow):
         self.updateCheckFinished.connect(self._on_periodic_update_result)
         self.updateDownloadProgress.connect(self._on_bg_download_progress)
         self.updateDownloadFinished.connect(self._on_bg_download_finished)
+        self._appsDiscovered.connect(self._on_apps_cache_updated)
         self._trigger_hardware_discovery()
 
         self._timer = QTimer(self)
@@ -292,7 +318,7 @@ class MainWindow(QMainWindow):
 
         QTimer.singleShot(450, self._check_release_notes_popup)
         QTimer.singleShot(700, self._check_first_run_tip)
-        apply_expo_reveal(self, duration_ms=900)
+        apply_expo_reveal(self, duration_ms=280)
 
     @property
     def active_profile(self) -> Profile:
@@ -773,6 +799,25 @@ class MainWindow(QMainWindow):
             self.wallpaper_panel.setVisible(mode == "Wallpaper Sync")
             self.ambilight_panel.setVisible(mode == "Screen Ambilight")
             self.reactive_panel.setVisible(mode == "Keystroke Reactive")
+            if self._last_panel_mode and self._last_panel_mode != mode and self.isVisible():
+                active_sub = None
+                if mode == "Music Rhythm":
+                    active_sub = self.music_panel
+                elif mode == "System Health":
+                    active_sub = self.health_panel
+                elif mode == "Wallpaper Sync":
+                    active_sub = self.wallpaper_panel
+                elif mode == "Screen Ambilight":
+                    active_sub = self.ambilight_panel
+                elif mode == "Keystroke Reactive":
+                    active_sub = self.reactive_panel
+                elif has_styles:
+                    active_sub = self.mode_style_panel
+                if active_sub is not None:
+                    fade_in_widget(active_sub, duration_ms=200)
+        if mode != "Music Rhythm":
+            self._audio_bar_levels.clear()
+        self._last_panel_mode = mode
 
     def _load_profile_into_ui(self, p: Profile) -> None:
         self.profile_combo.blockSignals(True)
@@ -1079,17 +1124,63 @@ class MainWindow(QMainWindow):
 
         dlg.exec()
 
+    def _schedule_save(self) -> None:
+        self._save_dirty = True
+        self._save_timer.start()
+
+    def _flush_pending_save(self) -> None:
+        if self._save_timer.isActive():
+            self._save_timer.stop()
+        if self._save_dirty:
+            self._save_dirty = False
+            save_config(self.cfg)
+
+    def _start_crossfade(self, duration: float = 0.25) -> None:
+        if self._last_rendered_zone is None:
+            return
+        self._crossfade_from_zone = self._last_rendered_zone
+        self._crossfade_from_brightness = self._last_rendered_brightness
+        self._crossfade_start = time.monotonic()
+        self._crossfade_duration = max(0.08, float(duration))
+        self._crossfade_active = True
+        self._sync_timer_interval()
+
     # --- Effect Tick ---
 
     def _on_tick(self) -> None:
         if not self._screen_on:
             return
+        now = time.monotonic()
         p = self.active_profile
         frame = self.engine.compute_frame(p)
 
+        zone_color = frame.zone_color
+        brightness = frame.brightness
+        if self._crossfade_active and self._crossfade_from_zone is not None:
+            prog = (now - self._crossfade_start) / self._crossfade_duration
+            if prog >= 1.0:
+                self._crossfade_active = False
+                self._crossfade_from_zone = None
+                self._sync_timer_interval()
+            else:
+                ease = 1.0 - (1.0 - max(0.0, prog)) ** 3
+                fr, fg, fb = self._crossfade_from_zone
+                tr, tg, tb = zone_color
+                zone_color = (
+                    int(fr + (tr - fr) * ease),
+                    int(fg + (tg - fg) * ease),
+                    int(fb + (tb - fb) * ease),
+                )
+                brightness = (
+                    self._crossfade_from_brightness
+                    + (brightness - self._crossfade_from_brightness) * ease
+                )
+
+        self._last_rendered_zone = zone_color
+        self._last_rendered_brightness = brightness
+
         # Skip UI rendering when hidden or minimized to save CPU/GPU power
         if not self.isHidden() and not self.isMinimized():
-            now = time.monotonic()
             # Adaptive battery-aware refresh: cap to ~25 FPS on battery to save power
             if (now - self._last_power_check) >= 5.0:
                 self._last_power_check = now
@@ -1103,26 +1194,36 @@ class MainWindow(QMainWindow):
                     pass
 
             backdrop_interval = 0.10 if self._on_battery else 0.055
-            if (now - self._last_backdrop_tick) >= backdrop_interval:
+            accent_changed = self._backdrop.set_accent(zone_color, brightness)
+            if accent_changed or (
+                p.mode != "Static" and (now - self._last_backdrop_tick) >= backdrop_interval
+            ):
                 self._last_backdrop_tick = now
-                self._backdrop.set_accent(frame.zone_color, frame.brightness)
                 self._backdrop.update()
 
             self.keyboard_widget.update_colors(
-                frame.zone_color, frame.per_key_map, brightness=frame.brightness
+                zone_color, frame.per_key_map, brightness=brightness
             )
 
-            try:
-                get_ks = ctypes.windll.user32.GetKeyState
-                caps_on = bool(get_ks(0x14) & 1)
-                num_on = bool(get_ks(0x90) & 1)
-                self.keyboard_widget.set_lock_indicators(caps_on, num_on)
-            except Exception:
-                pass
+            # Throttle Win32 GetKeyState polling to ~8 Hz
+            if (now - self._last_lock_poll) >= 0.12:
+                self._last_lock_poll = now
+                try:
+                    get_ks = ctypes.windll.user32.GetKeyState
+                    caps_on = bool(get_ks(0x14) & 1)
+                    num_on = bool(get_ks(0x90) & 1)
+                    self.keyboard_widget.set_lock_indicators(caps_on, num_on)
+                except Exception:
+                    pass
 
             if p.mode == "Music Rhythm" and frame.audio:
-                for bar, val in zip(self._audio_bars, frame.audio.bands):
-                    pct = int(min(100, val * 100))
+                bands = frame.audio.bands
+                if len(self._audio_bar_levels) != len(bands):
+                    self._audio_bar_levels = [0.0] * len(bands)
+                for idx, (bar, val) in enumerate(zip(self._audio_bars, bands)):
+                    smoothed = max(val, self._audio_bar_levels[idx] * 0.84)
+                    self._audio_bar_levels[idx] = smoothed
+                    pct = int(min(100, smoothed * 100))
                     if bar.value() != pct:
                         bar.setValue(pct)
 
@@ -1151,13 +1252,14 @@ class MainWindow(QMainWindow):
         has_external = bool(self.controller.direct_hid.devices)
         if self.controller.asus.needs_admin and not is_admin() and not self.admin_btn.isVisible():
             self.admin_btn.setVisible(True)
-        pk_sig = tuple(sorted(frame.per_key_map.items())) if has_external else ()
-        hw_sig = (frame.zone_color, p.brightness, pk_sig)
-        if hw_sig != self._last_hw_frame_sig:
-            self._last_hw_frame_sig = hw_sig
+        hw_zb = (zone_color, p.brightness)
+        pk_changed = has_external and (frame.per_key_map != self._last_hw_per_key_map)
+        if hw_zb != self._last_hw_zone_bright or pk_changed:
+            self._last_hw_zone_bright = hw_zb
+            self._last_hw_per_key_map = dict(frame.per_key_map) if has_external else None
             flat = self.engine.frame_to_flat_list(frame) if has_external else None
             self.controller.submit_frame(
-                frame.zone_color,
+                zone_color,
                 per_key_colors=flat,
                 per_key_map=frame.per_key_map if has_external else None,
                 brightness=p.brightness,
@@ -1204,8 +1306,10 @@ class MainWindow(QMainWindow):
             return
         mode = self.active_profile.mode
         base_ms = max(6, int(1000 / max(10, self.cfg.fps_limit)))
-        if mode == "Static":
-            ms = 100 if self._on_battery else 65
+        if self._crossfade_active:
+            ms = max(25, base_ms) if self._on_battery else base_ms
+        elif mode == "Static":
+            ms = 140 if self._on_battery else 110
         elif mode in ("System Health", "Wallpaper Sync"):
             ms = 55 if self._on_battery else 35
         else:
@@ -1216,17 +1320,20 @@ class MainWindow(QMainWindow):
         self._sync_timer_interval()
 
     def _on_mode_selected(self, mode: str) -> None:
+        self._start_crossfade(0.25)
         self.active_profile.mode = mode
-        save_config(self.cfg)
-        self._last_hw_frame_sig = None
+        self._schedule_save()
+        self._last_hw_zone_bright = None
+        self._last_hw_per_key_map = None
         self._load_profile_into_ui(self.active_profile)
         self._sync_timer_interval()
         QTimer.singleShot(0, self._on_tick)
 
     def _on_profile_changed(self, name: str) -> None:
         if name in self.cfg.profiles:
+            self._start_crossfade(0.25)
             self.cfg.active_profile = name
-            save_config(self.cfg)
+            self._schedule_save()
             self._load_profile_into_ui(self.active_profile)
 
     def select_profile_external(self, name: str) -> None:
@@ -1317,11 +1424,12 @@ class MainWindow(QMainWindow):
         self._load_profile_into_ui(self.active_profile)
 
     def _apply_preset_color(self, rgb: list[int]) -> None:
+        self._start_crossfade(0.22)
         self.active_profile.color = list(rgb)
         pri_lbl, _ = MODE_COLOR_LABELS.get(self.active_profile.mode, ("Primary", "Secondary"))
         self._update_color_button(self.primary_btn, rgb, pri_lbl)
         self._rebuild_profile_combo()
-        save_config(self.cfg)
+        self._schedule_save()
 
     def _pick_color(self, is_primary: bool) -> None:
         cur = self.active_profile.color if is_primary else self.active_profile.secondary_color
@@ -1346,22 +1454,23 @@ class MainWindow(QMainWindow):
                 rgb = [chosen.red(), chosen.green(), chosen.blue()]
                 pri_lbl, sec_lbl = MODE_COLOR_LABELS.get(self.active_profile.mode, ("Primary", "Secondary"))
                 if is_primary:
+                    self._start_crossfade(0.22)
                     self.active_profile.color = rgb
                     self._update_color_button(self.primary_btn, rgb, pri_lbl)
                     self._rebuild_profile_combo()
                 else:
                     self.active_profile.secondary_color = rgb
                     self._update_color_button(self.secondary_btn, rgb, sec_lbl)
-                save_config(self.cfg)
+                self._schedule_save()
 
     def _on_key_painted(self, key_name: str) -> None:
         p = self.active_profile
         p.per_key_colors[key_name] = list(p.color)
-        save_config(self.cfg)
+        self._schedule_save()
 
     def _on_clear_perkey(self) -> None:
         self.active_profile.per_key_colors.clear()
-        save_config(self.cfg)
+        self._schedule_save()
 
     def _notify_tray_state(self) -> None:
         if self._on_tray_state_changed:
@@ -1482,11 +1591,10 @@ class MainWindow(QMainWindow):
     def _resolve_lnk_info(cls, lnk_path: Path, shell=None) -> tuple[str, str]:
         """Resolve a Windows .lnk shortcut to (target_path, arguments)."""
         target, args = cls._read_lnk_info_binary(lnk_path)
-        if (not target or not args) and shell is not None:
+        if not target and shell is not None:
             try:
                 sc = shell.CreateShortCut(str(lnk_path))
-                if not target:
-                    target = str(sc.TargetPath or "").strip()
+                target = str(sc.TargetPath or "").strip()
                 if not args:
                     args = str(sc.Arguments or "").strip()
             except Exception:
@@ -1547,36 +1655,61 @@ class MainWindow(QMainWindow):
         )
         apps_by_token: dict[str, tuple[str, str]] = {}
         shell = None
-        try:
-            import pythoncom
-            import win32com.client.dynamic as _dyn
-            pythoncom.CoInitialize()
-            shell = _dyn.Dispatch("WScript.Shell")
-        except Exception:
-            shell = None
+        com_inited = False
+        shell_attempted = False
 
-        for root in cls._get_start_menu_dirs():
-            try:
-                lnk_files = list(root.rglob("*.lnk"))
-            except OSError:
-                continue
-            for lnk in lnk_files:
-                stem_l = lnk.stem.strip().lower()
-                if any(w in stem_l for w in skip_name_words):
-                    continue
+        def _get_shell():
+            nonlocal shell, com_inited, shell_attempted
+            if not shell_attempted:
+                shell_attempted = True
                 try:
-                    target, args = cls._resolve_lnk_info(lnk, shell=shell)
-                    entry = cls._shortcut_to_app_entry(lnk.stem.strip(), target, args)
-                    if entry is None:
-                        continue
-                    disp, token = entry
-                    tkey = token.lower()
-                    if tkey not in apps_by_token:
-                        apps_by_token[tkey] = (disp, token)
+                    import pythoncom
+                    import win32com.client.dynamic as _dyn
+                    pythoncom.CoInitialize()
+                    com_inited = True
+                    shell = _dyn.Dispatch("WScript.Shell")
                 except Exception:
+                    shell = None
+            return shell
+
+        try:
+            for root in cls._get_start_menu_dirs():
+                try:
+                    lnk_files = list(root.rglob("*.lnk"))
+                except OSError:
                     continue
+                for lnk in lnk_files:
+                    stem_l = lnk.stem.strip().lower()
+                    if any(w in stem_l for w in skip_name_words):
+                        continue
+                    try:
+                        # Fast pure-Python MS-SHLLINK parse first; only spin up COM if target is empty
+                        target, args = cls._read_lnk_info_binary(lnk)
+                        if not target:
+                            target, args = cls._resolve_lnk_info(lnk, shell=_get_shell())
+                        entry = cls._shortcut_to_app_entry(lnk.stem.strip(), target, args)
+                        if entry is None:
+                            continue
+                        disp, token = entry
+                        tkey = token.lower()
+                        if tkey not in apps_by_token:
+                            apps_by_token[tkey] = (disp, token)
+                    except Exception:
+                        continue
+        finally:
+            if com_inited:
+                try:
+                    import pythoncom
+                    pythoncom.CoUninitialize()
+                except Exception:
+                    pass
 
         return sorted(apps_by_token.values(), key=lambda x: x[0].lower())
+
+    def _on_apps_cache_updated(self, apps: list) -> None:
+        self._installed_apps_cache = apps
+        self._installed_apps_cache_ts = time.monotonic()
+        self._discovering_apps = False
 
     def _on_link_profile_app(self) -> None:
         prof = self.active_profile
@@ -1636,21 +1769,6 @@ class MainWindow(QMainWindow):
         exe_row.addWidget(browse_btn)
         lay.addLayout(exe_row)
 
-        installed = self._discover_installed_apps()
-        if not installed:
-            empty_it = QListWidgetItem("No Start Menu app shortcuts found. Use Browse... below to pick an app or .exe.")
-            empty_it.setFlags(Qt.ItemFlag.NoItemFlags)
-            app_list.addItem(empty_it)
-        for disp, token in installed:
-            suffix = "Web App" if token.lower().startswith("app:") else token
-            item = QListWidgetItem(f"{disp}  ({suffix})")
-            item.setData(Qt.ItemDataRole.UserRole, token)
-            item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
-            item.setCheckState(
-                Qt.CheckState.Checked if token.lower() in selected_exes else Qt.CheckState.Unchecked
-            )
-            app_list.addItem(item)
-
         def _select_first_visible() -> None:
             for i in range(app_list.count()):
                 it = app_list.item(i)
@@ -1658,6 +1776,38 @@ class MainWindow(QMainWindow):
                     app_list.setCurrentRow(i)
                     app_list.scrollToItem(it)
                     return
+
+        def _populate_apps(installed: list[tuple[str, str]]) -> None:
+            cur_selected = {
+                part.strip().lower() for part in exe_input.text().split(",") if part.strip()
+            } or selected_exes
+            cur_filter = search_box.text().strip().lower()
+            app_list.blockSignals(True)
+            app_list.clear()
+            if not installed:
+                empty_it = QListWidgetItem("No Start Menu app shortcuts found. Use Browse... below to pick an app or .exe.")
+                empty_it.setFlags(Qt.ItemFlag.NoItemFlags)
+                app_list.addItem(empty_it)
+            for disp, token in installed:
+                suffix = "Web App" if token.lower().startswith("app:") else token
+                item = QListWidgetItem(f"{disp}  ({suffix})")
+                item.setData(Qt.ItemDataRole.UserRole, token)
+                item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+                item.setCheckState(
+                    Qt.CheckState.Checked if token.lower() in cur_selected else Qt.CheckState.Unchecked
+                )
+                if cur_filter and cur_filter not in item.text().lower():
+                    item.setHidden(True)
+                app_list.addItem(item)
+            app_list.blockSignals(False)
+            _select_first_visible()
+
+        if self._installed_apps_cache is not None:
+            _populate_apps(self._installed_apps_cache)
+        else:
+            loading_it = QListWidgetItem("Loading installed apps from Start Menu...")
+            loading_it.setFlags(Qt.ItemFlag.NoItemFlags)
+            app_list.addItem(loading_it)
 
         def _move_selection(delta: int) -> None:
             visible_rows = [
@@ -1795,8 +1945,43 @@ class MainWindow(QMainWindow):
         foot.addWidget(save_btn)
         lay.addLayout(foot)
 
-        if dlg.exec() != QDialog.DialogCode.Accepted:
-            return
+        dlg_open = True
+
+        def _on_apps_loaded(apps: list) -> None:
+            if dlg_open:
+                _populate_apps(apps)
+
+        self._appsDiscovered.connect(_on_apps_loaded)
+
+        def _maybe_refresh_apps() -> None:
+            stale = (
+                self._installed_apps_cache is None
+                or (time.monotonic() - self._installed_apps_cache_ts) >= 60.0
+            )
+            if not stale or self._discovering_apps:
+                return
+            self._discovering_apps = True
+
+            def _worker() -> None:
+                try:
+                    found = self._discover_installed_apps()
+                except Exception:
+                    found = []
+                self._appsDiscovered.emit(found)
+
+            threading.Thread(target=_worker, daemon=True).start()
+
+        _maybe_refresh_apps()
+        apply_expo_reveal(dlg, duration_ms=260)
+        try:
+            if dlg.exec() != QDialog.DialogCode.Accepted:
+                return
+        finally:
+            dlg_open = False
+            try:
+                self._appsDiscovered.disconnect(_on_apps_loaded)
+            except Exception:
+                pass
         prof.app_exe = exe_input.text().strip()
         save_config(self.cfg)
         self._load_profile_into_ui(prof)
@@ -2005,7 +2190,7 @@ class MainWindow(QMainWindow):
         self.brightness_val_lbl.setText(BRIGHTNESS_LABELS[level])
         if push_to_hardware:
             self.controller.set_brightness(level)
-        save_config(self.cfg)
+        self._schedule_save()
 
     def _poll_hardware_brightness(self) -> None:
         if not self._screen_on and self.cfg.follow_screen_power:
@@ -2025,7 +2210,7 @@ class MainWindow(QMainWindow):
         self.active_profile.brightness = val
         self.brightness_val_lbl.setText(BRIGHTNESS_LABELS[val])
         self.controller.set_brightness(val)
-        save_config(self.cfg)
+        self._schedule_save()
         self._notify_tray_state()
 
     def set_brightness_external(self, val: int) -> None:
@@ -2041,39 +2226,39 @@ class MainWindow(QMainWindow):
     def _on_speed_changed(self, val: int) -> None:
         self.active_profile.speed = val
         self.speed_val_lbl.setText(f"{val}%")
-        save_config(self.cfg)
+        self._schedule_save()
 
     def _on_music_style_changed(self, style: str) -> None:
         self.active_profile.music_style = style
-        save_config(self.cfg)
+        self._schedule_save()
 
     def _on_mode_style_changed(self, style: str) -> None:
         if not style:
             return
         self.active_profile.set_mode_style(self.active_profile.mode, style)
         self._update_mode_control_visibility(self.active_profile.mode)
-        save_config(self.cfg)
+        self._schedule_save()
 
     def _on_music_palette_changed(self, palette: str) -> None:
         self.active_profile.music_palette = palette
-        save_config(self.cfg)
+        self._schedule_save()
 
     def _on_sens_changed(self, val: int) -> None:
         self.active_profile.music_sensitivity = val / 100.0
-        save_config(self.cfg)
+        self._schedule_save()
 
     def _on_health_changed(self, src: str) -> None:
         self.active_profile.health_source = src
-        save_config(self.cfg)
+        self._schedule_save()
 
     def _on_ambilight_changed(self, val: int) -> None:
         self.active_profile.ambilight_smoothing = val / 100.0
-        save_config(self.cfg)
+        self._schedule_save()
 
     def _on_reactive_changed(self, val: int) -> None:
         self.active_profile.reactive_decay_ms = val
         self.reactive_val_lbl.setText(f"{val}ms")
-        save_config(self.cfg)
+        self._schedule_save()
 
     def _on_relaunch_admin(self) -> None:
         if relaunch_as_admin():
@@ -2356,6 +2541,8 @@ class MainWindow(QMainWindow):
         self._hw_brightness_timer.stop()
         self._update_check_timer.stop()
         self._app_switch_timer.stop()
+        self._save_timer.stop()
+        self._save_dirty = False
         self.engine.stop_sensors()
         self.controller.close()
         save_config(self.cfg)

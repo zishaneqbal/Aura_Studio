@@ -110,13 +110,13 @@ class SettingsDialog(QDialog):
             self.update_action_btn.setEnabled(False)
             self.update_action_btn.setVisible(True)
             self.update_status_lbl.setText(f"Downloading update... {download_pct}%")
-        elif cached_update is not None:
+        elif cached_update is not None and not cached_update.error:
             self._on_update_checked(cached_update)
         elif os.environ.get("QT_QPA_PLATFORM") != "offscreen":
             self._on_check_updates_clicked()
         if prompt_unsupported and os.environ.get("QT_QPA_PLATFORM") != "offscreen":
             QTimer.singleShot(150, self._prompt_unsupported_device_dialog)
-        apply_expo_reveal(self, duration_ms=900)
+        apply_expo_reveal(self, duration_ms=260)
 
     @staticmethod
     def _make_divider() -> QFrame:
@@ -369,6 +369,7 @@ class SettingsDialog(QDialog):
         self.update_action_btn.setVisible(False)
         self.update_action_btn.clicked.connect(self._on_update_action_clicked)
         self.update_status_lbl = QLabel(f"Current: v{APP_VERSION}")
+        self.update_status_lbl.setWordWrap(True)
         self.update_status_lbl.setStyleSheet("color:#949BAA; font-size:12px;")
         upd_row.addWidget(self.check_update_btn)
         upd_row.addWidget(self.update_action_btn)
@@ -412,7 +413,7 @@ class SettingsDialog(QDialog):
         unsupported = self.controller.get_unsupported_keyboards()
         for udev in unsupported:
             item = QListWidgetItem(
-                f"{udev.name} ({udev.vid:04X}:{udev.pid:04X}) [{udev.transport}] - Plugin needed (click Download Needed Plugins)"
+                f"{udev.name} ({udev.vid:04X}:{udev.pid:04X}) [{udev.transport}] - Plugin needed (click Download Plugins)"
             )
             item.setFlags(Qt.ItemFlag.NoItemFlags)
             self.device_list.addItem(item)
@@ -760,7 +761,9 @@ class SettingsDialog(QDialog):
             self.check_update_btn.setVisible(True)
             self.update_action_btn.setVisible(False)
             self.update_status_lbl.setText(res.error)
+            self.update_status_lbl.setToolTip(res.error)
             return
+        self.update_status_lbl.setToolTip("")
         if res.available:
             if self._downloaded_update_path is not None and self._downloaded_update_path.exists():
                 self._show_restart_to_update_btn(res.latest_version)

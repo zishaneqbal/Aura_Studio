@@ -5,7 +5,7 @@ from pathlib import Path
 
 from PySide6.QtCore import QEasingCurve, QPointF, QPropertyAnimation, QRectF, Qt
 from PySide6.QtGui import QColor, QIcon, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap, QRadialGradient
-from PySide6.QtWidgets import QComboBox, QListView, QSlider
+from PySide6.QtWidgets import QComboBox, QGraphicsOpacityEffect, QListView, QSlider
 
 def _ensure_check_icon_path() -> str:
     """Create a crisp 32x32 checkmark PNG in temp dir for QCheckBox::indicator:checked."""
@@ -690,15 +690,46 @@ def get_aura_qss() -> str:
         .replace("__AURA_CHEVRON_ICON__", _ensure_chevron_icon_path())
     )
 
-def apply_expo_reveal(widget, duration_ms: int = 900) -> None:
-    """Animate window entrance with signature OutExpo curve [0.16, 1, 0.3, 1]."""
+def apply_expo_reveal(widget, duration_ms: int = 280) -> None:
+    """Animate window entrance with smooth GPU-composited windowOpacity curve."""
     try:
         anim = QPropertyAnimation(widget, b"windowOpacity", widget)
         anim.setDuration(max(120, int(duration_ms)))
         anim.setStartValue(0.0)
         anim.setEndValue(1.0)
-        anim.setEasingCurve(QEasingCurve.Type.OutExpo)
+        anim.setEasingCurve(QEasingCurve.Type.OutCubic)
         widget._expo_reveal_anim = anim
+        anim.start()
+    except Exception:
+        pass
+
+
+def fade_in_widget(widget, duration_ms: int = 200) -> None:
+    """Briefly fade in a child widget and remove QGraphicsOpacityEffect afterward."""
+    if widget is None or not widget.isVisible():
+        return
+    try:
+        prev_anim = getattr(widget, "_fade_in_anim", None)
+        if prev_anim is not None:
+            prev_anim.stop()
+        effect = widget.graphicsEffect()
+        if not isinstance(effect, QGraphicsOpacityEffect):
+            effect = QGraphicsOpacityEffect(widget)
+            widget.setGraphicsEffect(effect)
+        effect.setOpacity(0.0)
+        anim = QPropertyAnimation(effect, b"opacity", widget)
+        anim.setDuration(max(80, int(duration_ms)))
+        anim.setStartValue(0.0)
+        anim.setEndValue(1.0)
+        anim.setEasingCurve(QEasingCurve.Type.OutCubic)
+
+        def _cleanup() -> None:
+            if getattr(widget, "_fade_in_anim", None) is anim:
+                widget._fade_in_anim = None
+                widget.setGraphicsEffect(None)
+
+        anim.finished.connect(_cleanup)
+        widget._fade_in_anim = anim
         anim.start()
     except Exception:
         pass

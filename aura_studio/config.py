@@ -51,6 +51,13 @@ MODE_STYLE_OPTIONS: dict[str, tuple[str, ...]] = {
 }
 
 RELEASE_NOTES: dict[str, list[str]] = {
+    "2.3.9": [
+        "Smoother Transitions: Soft color fades when switching modes, profiles, or colors, faster popup animations, and key-paint glow/ripple feedback.",
+        "Lower CPU & Battery Use: Smarter idle updates, cached keyboard preview drawing, smoother settings saves, and more fluid Music Rhythm bars.",
+        "Faster Link App Picker: Opens right away with a smooth fade-in while loading your Start Menu apps in the background.",
+        "Fixed Ambilight Cursor Flicker: Your mouse cursor no longer flickers over sliders in Screen Ambilight mode.",
+        "Better Updates & Auto Cleanup: Clearer offline error messages, automatic retry when a connection stalls, and automatic cleanup of old installers and temp files after updating (settings and plugins stay safe).",
+    ],
     "2.3.8": [
         "Auto-Switch for Apps & Games: Click Apps under Profiles to link installed Start Menu apps or games so your keyboard lighting switches automatically when you open them.",
         "Quick Tray Controls: Right-click the tray icon to turn lights on or off directly, with checkmarks showing your active profile and brightness.",

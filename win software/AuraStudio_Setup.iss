@@ -44,6 +44,14 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 Name: "startmenuicon"; Description: "Create a Start Menu shortcut"; GroupDescription: "{cm:AdditionalIcons}"
 Name: "autostart"; Description: "Start {#MyAppName} automatically with Windows"; GroupDescription: "Startup:"
 
+[InstallDelete]
+; Remove old redundant runtime files/DLLs from prior versions before installing fresh files.
+; User settings and plugins live in %APPDATA%\AuraStudio and are never touched.
+Type: filesandordirs; Name: "{app}\_internal"
+Type: files; Name: "{app}\*.old"
+Type: files; Name: "{app}\*.bak"
+Type: files; Name: "{app}\*.tmp"
+
 [Files]
 Source: "dist\AuraStudio_App\AuraStudio\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "assets\aura_studio.ico"; DestDir: "{app}"; Flags: ignoreversion

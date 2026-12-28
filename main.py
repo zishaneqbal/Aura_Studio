@@ -3,6 +3,7 @@
 import ctypes
 import signal
 import sys
+import threading
 
 from PySide6.QtWidgets import QApplication
 
@@ -11,6 +12,7 @@ from aura_studio.effects import EffectEngine
 from aura_studio.hardware import RGBController
 from aura_studio.ui import AuraTrayIcon, MainWindow
 from aura_studio.ui.theme import create_aura_logo_icon
+from aura_studio.updater import cleanup_update_artifacts
 
 
 def main() -> int:
@@ -86,6 +88,9 @@ def main() -> int:
     start_min = "--minimized" in sys.argv or cfg.start_minimized
     if not start_min:
         window.show()
+
+    # Clean leftover update installers, temp cache, and old redundant files asynchronously
+    threading.Thread(target=cleanup_update_artifacts, daemon=True).start()
 
     return app.exec()
 

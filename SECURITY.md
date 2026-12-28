@@ -24,4 +24,4 @@ If you discover a security vulnerability in Aura Studio (such as unsafe elevatio
 
 - **Driverless HID & WMI**: Aura Studio communicates directly with local keyboard hardware using Windows HID, LampArray, and WMI/ATKACPI interfaces without running background network servers.
 - **Exact Plugin Matching**: External hardware plugins are only installed when an exact `VID:PID` compatible plugin match is found.
-- **Official Updates**: In-app updates are fetched exclusively from `https://api.github.com/repos/zishaneqbal/Aura_Studio/releases/latest`.
+- **Official Updates**: In-app updates are fetched exclusively over HTTPS from `https://api.github.com/repos/zishaneqbal/Aura_Studio/releases/latest` (with automatic IPv4 fallback using standard TLS verification), downloaded atomically to `%TEMP%\AuraStudio_Update\`, and automatically cleaned up after installation without modifying `%APPDATA%\AuraStudio\` settings or plugins.

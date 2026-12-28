@@ -573,6 +573,40 @@ class TestCore(unittest.TestCase):
             mgr.scan()
             self.assertEqual([(u.vid, u.pid) for u in mgr.unsupported_keyboards], [(0x258A, 0x010C)])
 
+    def test_cleanup_update_artifacts(self) -> None:
+        import os
+        import tempfile
+        import time
+        from pathlib import Path
+        from aura_studio.updater import _INSTALL_MARKER, cleanup_update_artifacts
+
+        with tempfile.TemporaryDirectory() as td:
+            upd = Path(td) / "AuraStudio_Update"
+            upd.mkdir()
+            fresh_exe = upd / "AuraStudio_Setup.exe"
+            fresh_exe.write_bytes(b"fresh")
+            part_file = upd / "AuraStudio_Setup.exe.part"
+            part_file.write_bytes(b"partial")
+
+            # Without marker, keep fresh downloaded installer, remove .part
+            cleanup_update_artifacts(update_dir=upd, max_retries=1, retry_delay=0.0)
+            self.assertTrue(fresh_exe.exists())
+            self.assertFalse(part_file.exists())
+
+            # Stale (>24h) unused installer is removed even without marker
+            old_exe = upd / "Old_Setup.exe"
+            old_exe.write_bytes(b"old")
+            old_ts = time.time() - (26 * 3600)
+            os.utime(old_exe, (old_ts, old_ts))
+            cleanup_update_artifacts(update_dir=upd, max_retries=1, retry_delay=0.0)
+            self.assertFalse(old_exe.exists())
+            self.assertTrue(fresh_exe.exists())
+
+            # With .installing marker (post-update launch), remove installer, marker, and folder
+            (upd / _INSTALL_MARKER).write_text("AuraStudio_Setup.exe", encoding="utf-8")
+            cleanup_update_artifacts(update_dir=upd, max_retries=1, retry_delay=0.0)
+            self.assertFalse(upd.exists())
+
 
 if __name__ == "__main__":
     unittest.main()
