@@ -23,6 +23,10 @@
 
 https://github.com/user-attachments/assets/30cf313d-8b32-4a8e-8702-17df86d1503d
 
+<p align="center">
+  <sub><i>Note: This demo video has been compressed to meet GitHub's 10 MB inline upload limit.</i></sub>
+</p>
+
 ---
 
 ## 🎯 Why Aura Studio?
