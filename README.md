@@ -21,11 +21,27 @@
 
 </div>
 
+https://github.com/user-attachments/assets/30cf313d-8b32-4a8e-8702-17df86d1503d
+
 ---
 
 ## 🎯 Why Aura Studio?
 
 OEM lighting suites are often heavy, slow, and locked to a single brand. **Aura Studio** replaces them with a single, fast, battery-friendly Liquid Glass studio that unifies **built-in laptop backlights** and **external RGB keyboards** (USB, 2.4GHz wireless receivers, and Bluetooth) with real-time audio, screen, wallpaper, and system-health effects.
+
+---
+
+## 📸 Screenshots
+
+| Rainbow Wave (Diagonal) | Color Cycle (Global Sync) |
+| :---: | :---: |
+| [![Rainbow Wave Mode](./win%20software/assets/screenshots/preview-rainbow-wave.png)](./win%20software/assets/screenshots/preview-rainbow-wave.png) | [![Color Cycle Mode](./win%20software/assets/screenshots/preview-color-cycle.png)](./win%20software/assets/screenshots/preview-color-cycle.png) |
+| *8 directional rainbow flows across built-in and external keys* | *Smooth full-keyboard spectrum rotation with adjustable speed and brightness* |
+
+| System Health (Battery) | Devices & Settings |
+| :---: | :---: |
+| [![System Health Mode](./win%20software/assets/screenshots/preview-system-health.png)](./win%20software/assets/screenshots/preview-system-health.png) | [![Devices and Settings](./win%20software/assets/screenshots/preview-settings.png)](./win%20software/assets/screenshots/preview-settings.png) |
+| *Live per-key gradient meter for GPU temp, CPU load, or battery level* | *Unified hardware output, plugins, startup, refresh rate, backup, and updates* |
 
 ---
 
