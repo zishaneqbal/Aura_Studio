@@ -1,12 +1,79 @@
 """Windows WASAPI loopback audio capture and FFT beat/spectrum analyzer."""
 
+import array
+import cmath
 import ctypes
 from ctypes import wintypes
+import math
 import threading
 import time
 from dataclasses import dataclass, field
 
-import numpy as np
+
+class _RealFFT:
+    """Fast pure-Python iterative radix-2 real FFT using a half-size complex FFT."""
+
+    def __init__(self, size: int) -> None:
+        if size < 2 or (size & (size - 1)) != 0:
+            raise ValueError("FFT size must be a power of 2")
+        self.size = size
+        self.half = size // 2
+        self.scale = 1.0 / (size * 0.25)
+
+        # Bit-reversal permutation for half-size complex FFT
+        half = self.half
+        bits = half.bit_length() - 1
+        self._bitrev = [int(f"{i:0{bits}b}"[::-1], 2) for i in range(half)]
+
+        # Precompute stage twiddle factors
+        self._twiddles: list[list[complex]] = []
+        length = 2
+        while length <= half:
+            step = -2.0 * math.pi / length
+            self._twiddles.append([cmath.exp(1j * step * k) for k in range(length // 2)])
+            length <<= 1
+
+        # Precompute unpack twiddles for converting half-size complex FFT -> real FFT
+        self._unpack_tw = [cmath.exp(-2j * math.pi * k / size) for k in range(1, half)]
+
+    def magnitude(self, real_samples: list[float]) -> list[float]:
+        """Compute magnitude spectrum (length size // 2 + 1), scaled by 1 / (size * 0.25)."""
+        half = self.half
+        bitrev = self._bitrev
+        # Pack real sequence into half-size complex array: z[k] = x[2k] + j*x[2k+1]
+        a = [
+            complex(real_samples[2 * bitrev[k]], real_samples[2 * bitrev[k] + 1])
+            for k in range(half)
+        ]
+
+        length = 2
+        stage = 0
+        while length <= half:
+            half_len = length >> 1
+            tw = self._twiddles[stage]
+            for start in range(0, half, length):
+                for k in range(half_len):
+                    u = a[start + k]
+                    v = a[start + k + half_len] * tw[k]
+                    a[start + k] = u + v
+                    a[start + k + half_len] = u - v
+            length <<= 1
+            stage += 1
+
+        scale = self.scale
+        mags = [0.0] * (half + 1)
+        z0 = a[0]
+        mags[0] = abs(z0.real + z0.imag) * scale
+        mags[half] = abs(z0.real - z0.imag) * scale
+
+        unpack_tw = self._unpack_tw
+        for k in range(1, half):
+            zk = a[k]
+            zconj = a[half - k].conjugate()
+            even = 0.5 * (zk + zconj)
+            odd = -0.5j * (zk - zconj) * unpack_tw[k - 1]
+            mags[k] = abs(even + odd) * scale
+        return mags
 
 def _get_default_output_endpoint_id() -> str:
     """Return the Windows default audio output endpoint ID (or name fallback) for hot-swap detection."""
@@ -43,13 +110,15 @@ class AudioLoopbackSensor:
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
+        self._state_lock = threading.Lock()
         self._metrics = AudioMetrics()
-        self._running = False
+        self._stop_event: threading.Event | None = None
         self._thread: threading.Thread | None = None
+        self._prev_thread: threading.Thread | None = None
         self._bass_flux_hist: list[float] = []
         self._mid_flux_hist: list[float] = []
         self._treble_flux_hist: list[float] = []
-        self._prev_log_spec: np.ndarray | None = None
+        self._prev_log_spec: list[float] | None = None
         self._smooth_bands: list[float] = [0.0] * 8
         self._band_bg: list[float] = [0.0] * 8
         self._last_bass_beat = 0.0
@@ -63,20 +132,50 @@ class AudioLoopbackSensor:
         self._enabled = False
 
     def set_active(self, enabled: bool) -> None:
-        self._enabled = enabled
+        with self._state_lock:
+            if enabled == self._enabled:
+                return
+            self._enabled = enabled
+            if enabled:
+                self._start_locked()
+            else:
+                self._stop_locked(wait=False)
 
     def start(self) -> None:
-        if self._running:
+        with self._state_lock:
+            self._start_locked()
+
+    def _start_locked(self) -> None:
+        if self._stop_event is not None and not self._stop_event.is_set():
             return
-        self._running = True
-        self._thread = threading.Thread(target=self._run, name="AudioLoopback", daemon=True)
+        stop_ev = threading.Event()
+        self._stop_event = stop_ev
+        prev = self._prev_thread
+        self._prev_thread = None
+        self._thread = threading.Thread(
+            target=self._run, args=(stop_ev, prev), name="AudioLoopback", daemon=True
+        )
         self._thread.start()
 
     def stop(self) -> None:
-        self._running = False
-        if self._thread and self._thread.is_alive():
-            self._thread.join(timeout=1.5)
-        self._thread = None
+        with self._state_lock:
+            self._enabled = False
+            thread = self._stop_locked(wait=True)
+        if thread and thread.is_alive():
+            thread.join(timeout=1.5)
+
+    def _stop_locked(self, wait: bool) -> threading.Thread | None:
+        if self._stop_event is not None:
+            self._stop_event.set()
+            self._stop_event = None
+        thread = self._thread
+        if not wait:
+            if thread is not None and thread.is_alive():
+                self._prev_thread = thread
+            self._thread = None
+            with self._lock:
+                self._metrics.active = False
+        return thread
 
     def get_metrics(self) -> AudioMetrics:
         with self._lock:
@@ -94,16 +193,17 @@ class AudioLoopbackSensor:
                 active=self._metrics.active,
             )
 
-    def _run(self) -> None:
+    def _run(self, stop_ev: threading.Event, prev_thread: threading.Thread | None = None) -> None:
+        if prev_thread is not None and prev_thread.is_alive():
+            prev_thread.join(timeout=1.5)
+        if stop_ev.is_set() or not self._enabled:
+            return
         try:
             import pyaudiowpatch as pyaudio  # type: ignore
         except Exception:
             return
 
-        while self._running:
-            if not self._enabled:
-                time.sleep(0.2)
-                continue
+        while not stop_ev.is_set() and self._enabled:
             pa = None
             stream = None
             try:
@@ -138,17 +238,20 @@ class AudioLoopbackSensor:
                 sample_rate = int(loopback["defaultSampleRate"])
                 channels = max(1, int(loopback["maxInputChannels"]))
                 chunk = 2048
-                window = np.hanning(chunk).astype(np.float32)
-                freqs = np.fft.rfftfreq(chunk, d=1.0 / sample_rate)
+                fft = _RealFFT(chunk)
+                window = [0.5 - 0.5 * math.cos(2.0 * math.pi * i / (chunk - 1)) for i in range(chunk)]
+                inv_chunk_dur = sample_rate / chunk
+                n_bins = chunk // 2 + 1
+                freqs = [k * inv_chunk_dur for k in range(n_bins)]
                 band_edges = [20, 65, 140, 320, 750, 1700, 3800, 7800, 16000]
                 band_gains = [0.95, 1.25, 1.65, 2.15, 2.85, 3.85, 5.2, 7.0]
-                band_masks = [
-                    (freqs >= band_edges[i]) & (freqs < band_edges[i + 1])
+                band_bins = [
+                    [k for k, f in enumerate(freqs) if band_edges[i] <= f < band_edges[i + 1]]
                     for i in range(8)
                 ]
-                bass_mask = (freqs >= 20) & (freqs < 180)
-                mid_mask = (freqs >= 200) & (freqs < 2400)
-                treble_mask = (freqs >= 2600) & (freqs < 14000)
+                bass_bins = [k for k, f in enumerate(freqs) if 20 <= f < 180]
+                mid_bins = [k for k, f in enumerate(freqs) if 200 <= f < 2400]
+                treble_bins = [k for k, f in enumerate(freqs) if 2600 <= f < 14000]
 
                 def _detect_band_onset(flux_val: float, hist: list[float], min_thresh: float, k_std: float) -> bool:
                     hist.append(flux_val)
@@ -168,18 +271,30 @@ class AudioLoopbackSensor:
                     self._last_audio_cb = time.monotonic()
 
                 def audio_callback(in_data, frame_count, time_info, status_flags):
-                    if not self._running:
+                    if stop_ev.is_set() or not self._enabled:
                         return (None, pyaudio.paComplete)
                     try:
-                        samples = np.frombuffer(in_data, dtype=np.int16).astype(np.float32)
+                        pcm = array.array("h")
+                        pcm.frombytes(in_data)
+                        total_samples = len(pcm)
                         if channels > 1:
-                            samples = samples.reshape(-1, channels).mean(axis=1)
-                        samples /= 32768.0
-                        if len(samples) != chunk:
-                            self._last_audio_cb = time.monotonic()
-                            return (None, pyaudio.paContinue)
+                            n_frames = total_samples // channels
+                            if n_frames != chunk:
+                                self._last_audio_cb = time.monotonic()
+                                return (None, pyaudio.paContinue)
+                            inv_ch = 1.0 / (channels * 32768.0)
+                            samples = [
+                                sum(pcm[i * channels : (i + 1) * channels]) * inv_ch
+                                for i in range(chunk)
+                            ]
+                        else:
+                            if total_samples != chunk:
+                                self._last_audio_cb = time.monotonic()
+                                return (None, pyaudio.paContinue)
+                            inv_s16 = 1.0 / 32768.0
+                            samples = [v * inv_s16 for v in pcm]
 
-                        raw_rms = float(np.sqrt(np.mean(samples ** 2)))
+                        raw_rms = math.sqrt(sum(s * s for s in samples) / chunk)
                         if raw_rms > 0.00025:
                             if raw_rms > self._agc_rms:
                                 self._agc_rms = self._agc_rms * 0.65 + raw_rms * 0.35
@@ -190,19 +305,20 @@ class AudioLoopbackSensor:
                             self._agc_rms = max(0.0025, self._agc_rms * 0.99)
                             agc_gain = 1.0
 
-                        norm_samples = samples * agc_gain
-                        spectrum = np.abs(np.fft.rfft(norm_samples * window)) / (chunk * 0.25)
-                        bass = float(np.sqrt(np.mean(spectrum[bass_mask] ** 2))) if np.any(bass_mask) else 0.0
-                        mid = float(np.sqrt(np.mean(spectrum[mid_mask] ** 2))) if np.any(mid_mask) else 0.0
-                        treble = float(np.sqrt(np.mean(spectrum[treble_mask] ** 2))) if np.any(treble_mask) else 0.0
-                        energy = float(np.sqrt(np.mean(norm_samples ** 2)) * 2.5)
+                        norm_windowed = [s * agc_gain * w for s, w in zip(samples, window)]
+                        spectrum = fft.magnitude(norm_windowed)
+
+                        bass = math.sqrt(sum(spectrum[k] * spectrum[k] for k in bass_bins) / len(bass_bins)) if bass_bins else 0.0
+                        mid = math.sqrt(sum(spectrum[k] * spectrum[k] for k in mid_bins) / len(mid_bins)) if mid_bins else 0.0
+                        treble = math.sqrt(sum(spectrum[k] * spectrum[k] for k in treble_bins) / len(treble_bins)) if treble_bins else 0.0
+                        energy = raw_rms * agc_gain * 2.5
 
                         bands = []
                         for i in range(8):
-                            m = band_masks[i]
-                            if np.any(m):
-                                seg = spectrum[m]
-                                raw_val = 0.65 * float(np.mean(seg)) + 0.35 * float(np.max(seg))
+                            bins = band_bins[i]
+                            if bins:
+                                seg_vals = [spectrum[k] for k in bins]
+                                raw_val = 0.65 * (sum(seg_vals) / len(seg_vals)) + 0.35 * max(seg_vals)
                             else:
                                 raw_val = 0.0
                             # Noise-floor gate + adaptive background subtraction for rhythmic punch
@@ -217,19 +333,19 @@ class AudioLoopbackSensor:
                             bands.append(sm)
 
                         # Per-band log-spectral flux for independent Kick / Snare / Hi-Hat beat tracking
-                        log_spec = np.log1p(spectrum * 12.0)
+                        log_spec = [math.log1p(v * 12.0) for v in spectrum]
                         bass_flux = 0.0
                         mid_flux = 0.0
                         treble_flux = 0.0
-                        if self._prev_log_spec is not None and len(self._prev_log_spec) == len(log_spec):
-                            diff = np.maximum(0.0, log_spec - self._prev_log_spec)
-                            if np.any(bass_mask):
-                                bass_flux = float(np.mean(diff[bass_mask]))
-                            if np.any(mid_mask):
-                                mid_flux = float(np.mean(diff[mid_mask]))
-                            if np.any(treble_mask):
-                                treble_flux = float(np.mean(diff[treble_mask]))
-                        self._prev_log_spec = log_spec.copy()
+                        prev_spec = self._prev_log_spec
+                        if prev_spec is not None and len(prev_spec) == len(log_spec):
+                            if bass_bins:
+                                bass_flux = sum(max(0.0, log_spec[k] - prev_spec[k]) for k in bass_bins) / len(bass_bins)
+                            if mid_bins:
+                                mid_flux = sum(max(0.0, log_spec[k] - prev_spec[k]) for k in mid_bins) / len(mid_bins)
+                            if treble_bins:
+                                treble_flux = sum(max(0.0, log_spec[k] - prev_spec[k]) for k in treble_bins) / len(treble_bins)
+                        self._prev_log_spec = log_spec
 
                         now = time.monotonic()
                         if raw_rms > 0.00025:
@@ -276,8 +392,9 @@ class AudioLoopbackSensor:
 
                 # Watchdog loop: reopen if stream stops, stalls, default output device changes, or mode switched away
                 ticks = 0
-                while self._running and self._enabled and stream.is_active():
-                    time.sleep(0.25)
+                while not stop_ev.is_set() and self._enabled and stream.is_active():
+                    if stop_ev.wait(0.25):
+                        break
                     ticks += 1
                     if ticks % 2 == 0:
                         latest_endpoint = _get_default_output_endpoint_id()
@@ -304,7 +421,7 @@ class AudioLoopbackSensor:
                 with self._lock:
                     self._metrics.active = False
                     self._metrics.device_name = "Audio unavailable (retrying...)"
-                time.sleep(0.5)
+                stop_ev.wait(0.5)
             finally:
                 if stream is not None:
                     try:

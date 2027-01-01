@@ -113,8 +113,8 @@ class EffectEngine:
         self._active_x_norm, self._active_y_norm = _build_key_xy_positions(spec.rows, spec.width_overrides)
 
     def start_sensors(self) -> None:
-        self.audio_sensor.start()
-        self.key_sensor.start()
+        # Sensors now start lazily on demand when Music Rhythm or Keystroke Reactive is active.
+        return None
 
     def stop_sensors(self) -> None:
         self.audio_sensor.stop()
@@ -129,12 +129,27 @@ class EffectEngine:
         # Support both 1..100 speed and legacy 0..2 if passed directly in tests
         raw_speed = int(profile.speed)
         speed_pct = max(1, min(100, raw_speed))
-        speed_mult = 0.20 + (speed_pct / 100.0) * 3.0
+        speed_mult = 0.20 + (speed_pct / 100.0) * 1.5
         self._phase += dt * speed_mult
         t = self._phase
 
         b_level = max(0, min(3, int(profile.brightness)))
         brightness_scale = BRIGHTNESS_SCALES[b_level]
+
+        # Pause all sensors and skip effect math when lights are Off (brightness == 0)
+        if b_level == 0:
+            self.audio_sensor.set_active(False)
+            self.key_sensor.set_active(False)
+            self.ambilight_sensor.close()
+            self._smoothed_zone = (0, 0, 0)
+            return EffectFrame(
+                zone_color=(0, 0, 0),
+                per_key_map={},
+                brightness=0.0,
+                audio=None,
+                stats=None,
+                wallpaper_palette=[],
+            )
 
         primary: RGB = (profile.color[0], profile.color[1], profile.color[2])
         secondary: RGB = (profile.secondary_color[0], profile.secondary_color[1], profile.secondary_color[2])
@@ -147,7 +162,11 @@ class EffectEngine:
             self.ambilight_sensor.close()
 
         audio = self.audio_sensor.get_metrics() if mode == "Music Rhythm" else None
-        stats = self.stats_sensor.get_stats() if mode == "System Health" else None
+        stats = (
+            self.stats_sensor.get_stats(need_gpu=(profile.health_source == "GPU Temp"))
+            if mode == "System Health"
+            else None
+        )
         palette = self.wallpaper_sensor.get_palette(active=(mode == "Wallpaper Sync")) if mode == "Wallpaper Sync" else []
 
         per_key: dict[str, RGB] = {}

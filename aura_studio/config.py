@@ -51,6 +51,14 @@ MODE_STYLE_OPTIONS: dict[str, tuple[str, ...]] = {
 }
 
 RELEASE_NOTES: dict[str, list[str]] = {
+    "2.4.0": [
+        "Much Smaller App Size: Removed heavy extra libraries to shrink the installed app by ~40 MB without losing any features or effects.",
+        "Smooth Glass Popups & Page Slides: Settings, alerts, and the Welcome Tutorial now open and close smoothly in dark frosted glass windows, and tutorial pages slide cleanly on Next and Back.",
+        "Lighting Mode Switch Effects: Switching modes glides the sidebar highlight pill, blends key colors into the new effect, and sweeps a soft light wave across the keyboard preview.",
+        "Better Button & Tray Feedback: Fixed the Done button in Settings, added an orange hover glow to Copy Diagnostics, and updated the tray icon tooltip to show your active profile, mode, and brightness.",
+        "Lower Battery & CPU Use: Sensors and background timers now sleep completely when unused or when lights are Off, and lights recover cleanly when turned Off and back On in any mode.",
+        "Better Wallpaper Sync & Speed Control: Fixed wallpaper color extraction and tuned Effect Speed so 100% speed feels smoother and more balanced.",
+    ],
     "2.3.9": [
         "Smoother Transitions: Soft color fades when switching modes, profiles, or colors, faster popup animations, and key-paint glow/ripple feedback.",
         "Lower CPU & Battery Use: Smarter idle updates, cached keyboard preview drawing, smoother settings saves, and more fluid Music Rhythm bars.",

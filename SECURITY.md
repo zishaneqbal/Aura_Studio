@@ -6,8 +6,8 @@ Only the latest release of **Aura Studio** receives active security and bug-fix 
 
 | Version | Supported |
 | :--- | :--- |
-| `2.3.x` | Yes |
-| `< 2.3.0` | No (please update via Settings or GitHub Releases) |
+| `2.4.x` | Yes |
+| `< 2.4.0` | No (please update via Settings or GitHub Releases) |
 
 ## Reporting a Vulnerability
 

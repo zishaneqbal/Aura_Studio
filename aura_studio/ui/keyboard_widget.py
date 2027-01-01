@@ -63,17 +63,37 @@ class KeyboardWidget(QWidget):
         self._chassis_cache_key: tuple[int, int, float] = (0, 0, 0.0)
         self._hovered_key: str | None = None
         self._click_ripples: dict[str, float] = {}
-        self._ripple_timer = QTimer(self)
-        self._ripple_timer.setInterval(16)
-        self._ripple_timer.timeout.connect(self._on_ripple_tick)
+        self._sweep_start: float = 0.0
+        self._sweep_tint: RGB = (147, 197, 253)
+        self._anim_timer = QTimer(self)
+        self._anim_timer.setInterval(16)
+        self._anim_timer.timeout.connect(self._on_anim_tick)
 
-    def _on_ripple_tick(self) -> None:
+    def _on_anim_tick(self) -> None:
         now = time.monotonic()
         expired = [k for k, ts in self._click_ripples.items() if (now - ts) >= 0.28]
         for k in expired:
             self._click_ripples.pop(k, None)
-        if not self._click_ripples:
-            self._ripple_timer.stop()
+        sweep_active = self._sweep_start > 0.0 and (now - self._sweep_start) < 0.34
+        if not sweep_active:
+            self._sweep_start = 0.0
+        if not self._click_ripples and not sweep_active:
+            self._anim_timer.stop()
+        self.update()
+
+    def trigger_mode_sweep(self, tint: RGB | None = None) -> None:
+        """Play a smooth left-to-right Optical Glass light sweep across keycaps on mode switch."""
+        if tint is not None and len(tint) == 3:
+            self._sweep_tint = (
+                min(255, int(tint[0] * 0.55 + 115)),
+                min(255, int(tint[1] * 0.55 + 125)),
+                min(255, int(tint[2] * 0.55 + 140)),
+            )
+        else:
+            self._sweep_tint = (147, 197, 253)
+        self._sweep_start = time.monotonic()
+        if not self._anim_timer.isActive():
+            self._anim_timer.start()
         self.update()
 
     def _get_chassis_pixmap(self, w: int, h: int) -> QPixmap:
@@ -209,8 +229,8 @@ class KeyboardWidget(QWidget):
         for key_name, rect in self._key_rects:
             if rect.contains(pos):
                 self._click_ripples[key_name] = time.monotonic()
-                if not self._ripple_timer.isActive():
-                    self._ripple_timer.start()
+                if not self._anim_timer.isActive():
+                    self._anim_timer.start()
                 self.update()
                 self.keyClicked.emit(key_name)
                 break
@@ -231,7 +251,17 @@ class KeyboardWidget(QWidget):
         scale = self._brightness
         border_alpha = 65 + int(190 * scale)
         text_alpha = 115 + int(140 * scale)
-        now = time.monotonic() if self._click_ripples else 0.0
+        now = time.monotonic() if (self._click_ripples or self._sweep_start > 0.0) else 0.0
+        sweep_pos = -1.0
+        sweep_fade = 0.0
+        if self._sweep_start > 0.0:
+            s_prog = (now - self._sweep_start) / 0.34
+            if 0.0 <= s_prog < 1.0:
+                s_ease = 1.0 - (1.0 - s_prog) ** 3
+                sweep_pos = -0.12 + 1.24 * s_ease
+                sweep_fade = (1.0 - s_prog) ** 0.75
+        sr, sg, sb = self._sweep_tint
+        kb_w = max(1.0, float(w))
 
         for key_name, rect in self._key_rects:
             raw_rgb = self._per_key_map.get(key_name, self._zone_color)
@@ -239,22 +269,36 @@ class KeyboardWidget(QWidget):
             g = int(raw_rgb[1] * scale)
             b = int(raw_rgb[2] * scale)
 
+            sweep_lvl = 0.0
+            if sweep_fade > 0.0:
+                kx = rect.center().x() / kb_w
+                dx = (kx - sweep_pos) / 0.14
+                # Avoid math.exp import via fast algebraic falloff (zero imports)
+                band = 1.0 / (1.0 + dx * dx * dx * dx)
+                sweep_lvl = band * sweep_fade
+
             is_hovered = self._per_key_editable and key_name == self._hovered_key
-            glow = QColor(max(38, r), max(44, g), max(58, b), border_alpha)
+            glow_r = min(255, int(max(38, r) + sr * 0.45 * sweep_lvl))
+            glow_g = min(255, int(max(44, g) + sg * 0.45 * sweep_lvl))
+            glow_b = min(255, int(max(58, b) + sb * 0.45 * sweep_lvl))
+            glow = QColor(glow_r, glow_g, glow_b, min(255, border_alpha + int(110 * sweep_lvl)))
             fill = QColor(
-                18 + int(r * 0.45),
-                21 + int(g * 0.45),
-                30 + int(b * 0.45),
+                min(255, 18 + int(r * 0.45) + int(sr * 0.24 * sweep_lvl)),
+                min(255, 21 + int(g * 0.45) + int(sg * 0.24 * sweep_lvl)),
+                min(255, 30 + int(b * 0.45) + int(sb * 0.26 * sweep_lvl)),
                 215,
             )
             painter.setBrush(fill)
             if is_hovered:
                 painter.setPen(QPen(QColor(225, 240, 255, 235), 1.9))
+            elif sweep_lvl > 0.08:
+                painter.setPen(QPen(glow, 1.35 + 0.55 * sweep_lvl))
             else:
                 painter.setPen(QPen(glow, 1.35))
             painter.drawRoundedRect(rect, 6, 6)
             # Subtle top glass specular highlight on each keycap
-            painter.setPen(QPen(QColor(255, 255, 255, 78 if is_hovered else (42 + int(45 * scale))), 1.0))
+            spec_a = 78 if is_hovered else min(210, 42 + int(45 * scale) + int(115 * sweep_lvl))
+            painter.setPen(QPen(QColor(255, 255, 255, spec_a), 1.0))
             painter.drawLine(
                 int(rect.left() + 4),
                 int(rect.top() + 1),

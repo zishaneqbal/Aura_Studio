@@ -24,23 +24,24 @@ class SystemStatsSensor:
         self._lock = threading.Lock()
         self._stats = SystemStats()
         self._polling = False
+        self._nvidia_missing = False
         try:
             # Prime psutil baseline so the first poll reports real CPU usage instead of 0.0
             psutil.cpu_percent(interval=None)
         except Exception:
             pass
 
-    def get_stats(self) -> SystemStats:
+    def get_stats(self, need_gpu: bool = True) -> SystemStats:
         now = time.monotonic()
         if (now - self._last_poll) >= self.poll_interval and not self._polling:
             self._last_poll = now
             self._polling = True
-            t = threading.Thread(target=self._poll_bg, daemon=True)
+            t = threading.Thread(target=self._poll_bg, args=(need_gpu,), daemon=True)
             t.start()
         with self._lock:
             return self._stats
 
-    def _poll_bg(self) -> None:
+    def _poll_bg(self, need_gpu: bool = True) -> None:
         try:
             try:
                 cpu = float(psutil.cpu_percent(interval=0.35))
@@ -52,7 +53,13 @@ class SystemStatsSensor:
                 plugged = bool(batt.power_plugged) if batt else True
             except Exception:
                 batt_pct, plugged = 100, True
-            gpu_temp, gpu_load = self._query_nvidia()
+
+            if need_gpu and not self._nvidia_missing:
+                gpu_temp, gpu_load = self._query_nvidia()
+            else:
+                with self._lock:
+                    gpu_temp = self._stats.gpu_temp
+                    gpu_load = self._stats.gpu_load
             with self._lock:
                 self._stats = SystemStats(
                     cpu_percent=cpu,
@@ -65,8 +72,7 @@ class SystemStatsSensor:
         finally:
             self._polling = False
 
-    @staticmethod
-    def _query_nvidia() -> tuple[int, int]:
+    def _query_nvidia(self) -> tuple[int, int]:
         try:
             creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
             out = subprocess.check_output(
@@ -83,6 +89,8 @@ class SystemStatsSensor:
             if out:
                 parts = [p.strip() for p in out.splitlines()[0].split(",")]
                 return int(float(parts[0])), int(float(parts[1]))
+        except FileNotFoundError:
+            self._nvidia_missing = True
         except Exception:
             pass
         return 45, 0

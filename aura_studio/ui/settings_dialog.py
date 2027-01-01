@@ -13,7 +13,6 @@ from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
     QComboBox,
-    QDialog,
     QFileDialog,
     QFrame,
     QGridLayout,
@@ -43,9 +42,9 @@ from aura_studio.updater import (
     launch_update_installer,
 )
 
-from .theme import LiquidComboBox, apply_expo_reveal, create_aura_logo_icon, get_aura_qss, show_glass_message
+from .theme import LiquidComboBox, LiquidGlassDialog, show_glass_message
 
-class SettingsDialog(QDialog):
+class SettingsDialog(LiquidGlassDialog):
     """Modal dialog for Devices, Hardware Plugins, and App Settings."""
 
     _updateChecked = Signal(object)
@@ -66,7 +65,7 @@ class SettingsDialog(QDialog):
         prompt_unsupported: bool = False,
         parent=None,
     ) -> None:
-        super().__init__(parent)
+        super().__init__(parent, title="Aura Studio - Devices & Settings")
         self.cfg = config
         self.controller = controller
         self._on_status_changed = on_status_changed
@@ -82,11 +81,8 @@ class SettingsDialog(QDialog):
         self._downloadProgress.connect(self._on_download_progress)
         self._downloadFinished.connect(self._on_download_finished)
 
-        self.setWindowTitle("Aura Studio - Devices & Settings")
-        self.setWindowIcon(create_aura_logo_icon(32))
-        self.resize(960, 560)
-        self.setMinimumSize(780, 480)
-        self.setStyleSheet(get_aura_qss())
+        self.resize(960, 600)
+        self.setMinimumSize(780, 500)
 
         self._build_ui()
         self.refresh_devices()
@@ -116,7 +112,6 @@ class SettingsDialog(QDialog):
             self._on_check_updates_clicked()
         if prompt_unsupported and os.environ.get("QT_QPA_PLATFORM") != "offscreen":
             QTimer.singleShot(150, self._prompt_unsupported_device_dialog)
-        apply_expo_reveal(self, duration_ms=260)
 
     @staticmethod
     def _make_divider() -> QFrame:
@@ -126,8 +121,8 @@ class SettingsDialog(QDialog):
         return line
 
     def _build_ui(self) -> None:
-        lay = QVBoxLayout(self)
-        lay.setContentsMargins(22, 18, 22, 16)
+        lay = self.body_layout
+        lay.setContentsMargins(18, 12, 18, 16)
         lay.setSpacing(14)
 
         panel = QFrame()
@@ -149,8 +144,9 @@ class SettingsDialog(QDialog):
         foot = QHBoxLayout()
         foot.setSpacing(12)
         diag_btn = QPushButton("Copy Diagnostics")
+        diag_btn.setObjectName("OrangeGlassBtn")
         diag_btn.setFixedHeight(34)
-        diag_btn.setStyleSheet("QPushButton { border-radius: 16px; padding: 0px 16px; }")
+        diag_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         diag_btn.clicked.connect(self._on_copy_diagnostics)
         foot.addWidget(diag_btn)
         ver_lbl = QLabel(f"Aura Studio v{APP_VERSION}")
@@ -160,10 +156,15 @@ class SettingsDialog(QDialog):
         close_btn = QPushButton("Done")
         close_btn.setObjectName("AccentBtn")
         close_btn.setFixedHeight(34)
-        close_btn.setStyleSheet("QPushButton#AccentBtn { border-radius: 16px; padding: 0px 24px; }")
+        close_btn.setMinimumWidth(104)
+        close_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         close_btn.clicked.connect(self.accept)
         foot.addWidget(close_btn)
         lay.addLayout(foot)
+
+        # Ensure consistent pointing-hand hover feedback across all Settings action buttons
+        for btn in self.findChildren(QPushButton):
+            btn.setCursor(Qt.CursorShape.PointingHandCursor)
 
     def _build_devices_tab(self) -> QWidget:
         tab = QWidget()

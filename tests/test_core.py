@@ -149,6 +149,7 @@ class TestCore(unittest.TestCase):
         ctrl = RGBController()
         engine = EffectEngine()
         win = MainWindow(config=cfg, controller=ctrl, engine=engine)
+        win.show()
         self.assertEqual(win.windowTitle(), "Aura Studio - Universal RGB Controller")
         for pname in ("Default", "Gaming", "Chill", "Cinema", "Thermals", "Focus"):
             self.assertGreaterEqual(win.profile_combo.findText(pname), 0)
@@ -606,6 +607,143 @@ class TestCore(unittest.TestCase):
             (upd / _INSTALL_MARKER).write_text("AuraStudio_Setup.exe", encoding="utf-8")
             cleanup_update_artifacts(update_dir=upd, max_retries=1, retry_delay=0.0)
             self.assertFalse(upd.exists())
+
+    def test_pure_python_fft_and_qt_wallpaper_palette(self) -> None:
+        import math
+        import tempfile
+        from pathlib import Path
+        from PySide6.QtGui import QColor, QImage
+        from aura_studio.sensors.audio_loopback import _RealFFT
+        from aura_studio.sensors.wallpaper import extract_wallpaper_palette
+
+        # Verify pure-Python _RealFFT accurately detects sine wave frequency & amplitude
+        n = 2048
+        sample_rate = 48000
+        fft = _RealFFT(n)
+        target_bin = 40  # 40 * 48000 / 2048 = 937.5 Hz
+        sig = [math.sin(2.0 * math.pi * target_bin * i / n) for i in range(n)]
+        mags = fft.magnitude(sig)
+        self.assertEqual(len(mags), n // 2 + 1)
+        peak_bin = max(range(len(mags)), key=lambda k: mags[k])
+        self.assertEqual(peak_bin, target_bin)
+        # With scale = 1 / (n * 0.25), unit sine peak = 2.0
+        self.assertAlmostEqual(mags[target_bin], 2.0, places=5)
+
+        # Verify QImage wallpaper palette extractor returns distinct vibrant colors
+        img = QImage(64, 64, QImage.Format.Format_RGB888)
+        for y in range(64):
+            for x in range(64):
+                if x < 32 and y < 32:
+                    img.setPixelColor(x, y, QColor(0, 180, 255))
+                elif x >= 32 and y < 32:
+                    img.setPixelColor(x, y, QColor(255, 40, 120))
+                elif x < 32:
+                    img.setPixelColor(x, y, QColor(30, 230, 100))
+                else:
+                    img.setPixelColor(x, y, QColor(20, 20, 20))
+        with tempfile.TemporaryDirectory() as td:
+            wp_path = Path(td) / "wall.png"
+            self.assertTrue(img.save(str(wp_path), "PNG"))
+            pal = extract_wallpaper_palette(wp_path, count=3)
+            self.assertEqual(len(pal), 3)
+            for c in pal:
+                self.assertEqual(len(c), 3)
+                self.assertTrue(all(0 <= ch <= 255 for ch in c))
+
+    def test_resource_optimizations_and_tray_tooltip(self) -> None:
+        import os
+        from unittest.mock import patch
+        from aura_studio.sensors.system_stats import SystemStatsSensor
+        from aura_studio.ui.tray import AuraTrayIcon
+
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        from PySide6.QtWidgets import QApplication
+
+        app = QApplication.instance() or QApplication([])
+
+        # 1. EffectEngine lazy sensors: inactive modes leave AudioLoopback & KeyPoll stopped
+        engine = EffectEngine()
+        engine.compute_frame(Profile(mode="Static"))
+        self.assertIsNone(engine.audio_sensor._thread)
+        self.assertIsNone(engine.key_sensor._poll_thread)
+        engine.compute_frame(Profile(mode="Keystroke Reactive"))
+        self.assertIsNotNone(engine.key_sensor._poll_thread)
+        # Brightness=0 sleeps sensors & skips effect math
+        off_frame = engine.compute_frame(Profile(mode="Keystroke Reactive", brightness=0))
+        self.assertEqual(off_frame.zone_color, (0, 0, 0))
+        self.assertEqual(off_frame.brightness, 0.0)
+        self.assertIsNone(engine.key_sensor._poll_thread)
+        engine.compute_frame(Profile(mode="Static"))
+        self.assertIsNone(engine.key_sensor._poll_thread)
+        engine.stop_sensors()
+
+        # 2. SystemStatsSensor skips nvidia-smi when need_gpu=False and caches FileNotFoundError
+        ss = SystemStatsSensor(poll_interval=0.0)
+        with patch.object(ss, "_query_nvidia", side_effect=AssertionError("should not query GPU")) as _:
+            ss._poll_bg(need_gpu=False)
+        with patch("subprocess.check_output", side_effect=FileNotFoundError("no nvidia-smi")):
+            t, l = ss._query_nvidia()
+            self.assertEqual((t, l), (45, 0))
+            self.assertTrue(ss._nvidia_missing)
+
+        # 3. Tray tooltip includes live profile, mode, and brightness
+        tray = AuraTrayIcon(
+            profiles=["Default", "Gaming"],
+            on_show=lambda: None,
+            on_select_profile=lambda _: None,
+            on_set_brightness=lambda _: None,
+            on_exit=lambda: None,
+            active_profile="Gaming",
+            brightness=3,
+            mode="Rainbow Wave",
+        )
+        self.assertEqual(tray.toolTip(), "Aura Studio - Gaming | Rainbow Wave | Full")
+        tray.update_state(active_profile="Default", mode="Static", brightness=1)
+        self.assertEqual(tray.toolTip(), "Aura Studio - Default | Static | Low")
+        app.processEvents()
+
+    def test_liquid_glass_modal_and_mode_transition_effects(self) -> None:
+        import os
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        from PySide6.QtCore import Qt
+        from PySide6.QtWidgets import QApplication, QPushButton
+        from aura_studio.ui.main_window import MainWindow
+        from aura_studio.ui.theme import LiquidGlassDialog
+
+        app = QApplication.instance() or QApplication([])
+        cfg = AppConfig()
+        ctrl = RGBController()
+        engine = EffectEngine()
+        win = MainWindow(config=cfg, controller=ctrl, engine=engine)
+        win.show()
+
+        # Frameless Level 3 Optical Glass modal base & tutorial page stepping
+        dlg = LiquidGlassDialog(win, title="Test Modal")
+        self.assertTrue(bool(dlg.windowFlags() & Qt.WindowType.FramelessWindowHint))
+        self.assertTrue(dlg.testAttribute(Qt.WidgetAttribute.WA_TranslucentBackground))
+        dlg.close()
+
+        tut = win._build_tutorial_dialog()
+        self.assertIsInstance(tut, LiquidGlassDialog)
+        tut_btns = {b.text(): b for b in tut.findChildren(QPushButton)}
+        self.assertIn("Next", tut_btns)
+        tut_btns["Next"].click()
+        tut.close()
+
+        # Lighting mode switch crossfades per-key colors, starts optical sweep, and moves sliding pill
+        win._on_mode_selected("Rainbow Wave")
+        app.processEvents()
+        self.assertEqual(win._mode_pill.geometry(), win._mode_buttons["Rainbow Wave"].geometry())
+        win._on_tick()
+        self.assertTrue(bool(win._last_rendered_per_key))
+        win._on_mode_selected("Static")
+        self.assertTrue(win._crossfade_active)
+        self.assertGreater(win.keyboard_widget._sweep_start, 0.0)
+        win._on_tick()
+        self.assertGreater(len(win._last_rendered_per_key), 0)
+        win._force_quit = True
+        win.close()
+        app.processEvents()
 
 
 if __name__ == "__main__":

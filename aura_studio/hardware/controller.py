@@ -85,7 +85,7 @@ class RGBController:
 
             if self.device_target in ("all", "builtin") and self.asus.connected:
                 builtin_lvl = self.asus.get_brightness()
-            if self.device_target in ("all", "external"):
+            if self.device_target in ("all", "external") and self.direct_hid.devices:
                 ext_lvl = self.direct_hid.get_brightness(self.disabled_devices)
 
             if ext_lvl is not None:

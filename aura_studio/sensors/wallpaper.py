@@ -7,7 +7,8 @@ import threading
 import time
 from pathlib import Path
 
-from PIL import Image
+from PySide6.QtCore import QCoreApplication, Qt
+from PySide6.QtGui import QImage, QImageReader
 
 RGB = tuple[int, int, int]
 
@@ -46,58 +47,93 @@ def _color_dist_sq(c1: RGB, c2: RGB) -> int:
     return (c1[0] - c2[0]) ** 2 + (c1[1] - c2[1]) ** 2 + (c1[2] - c2[2]) ** 2
 
 def extract_wallpaper_palette(image_path: Path, count: int = 4) -> list[RGB]:
-    """Extract distinct, vibrant accent colors from a wallpaper image."""
+    """Extract distinct, vibrant accent colors from a wallpaper image using Qt QImage."""
     try:
-        with Image.open(image_path) as img:
-            small = img.convert("RGB").resize((80, 80), Image.Resampling.BILINEAR)
-            quantized = small.quantize(colors=24, method=Image.Quantize.MEDIANCUT)
-            palette_data = quantized.getpalette() or []
-            color_counts = quantized.getcolors() or []
+        reader = QImageReader(str(image_path))
+        reader.setDecideFormatFromContent(True)
+        img = reader.read()
+        if img.isNull():
+            return [(0, 212, 255)]
+        small = img.scaled(
+            80,
+            80,
+            Qt.AspectRatioMode.IgnoreAspectRatio,
+            Qt.TransformationMode.SmoothTransformation,
+        ).convertToFormat(QImage.Format.Format_RGB888)
 
-            candidates: list[tuple[float, RGB]] = []
-            for freq, idx in color_counts:
-                base = idx * 3
-                if base + 2 >= len(palette_data):
-                    continue
-                r, g, b = palette_data[base], palette_data[base + 1], palette_data[base + 2]
-                h, s, v = colorsys.rgb_to_hsv(r / 255.0, g / 255.0, b / 255.0)
-                if v < 0.08:
-                    continue
-                # Strongly favor saturated, colorful accents over gray/black/white
-                vibrancy = (s ** 1.6) * (0.35 + 0.65 * v)
-                score = freq * (0.05 + vibrancy * 4.0)
-                if s < 0.18:
-                    score *= 0.15
-                candidates.append((score, (r, g, b)))
+        w = small.width()
+        h = small.height()
+        bpl = small.bytesPerLine()
+        bits = small.constBits()
+        data = memoryview(bits) if isinstance(bits, memoryview) else bytes(bits)
 
-            candidates.sort(key=lambda x: x[0], reverse=True)
+        # Quantize into 4-bit-per-channel buckets (16x16x16) for clean dominant color clusters
+        buckets: dict[int, list[int]] = {}
+        for y in range(h):
+            row_off = y * bpl
+            for x in range(w):
+                idx = row_off + x * 3
+                r = data[idx]
+                g = data[idx + 1]
+                b = data[idx + 2]
+                key = ((r >> 4) << 8) | ((g >> 4) << 4) | (b >> 4)
+                acc = buckets.get(key)
+                if acc is None:
+                    buckets[key] = [1, r, g, b]
+                else:
+                    acc[0] += 1
+                    acc[1] += r
+                    acc[2] += g
+                    acc[3] += b
 
-            # Pick distinct colors (minimum RGB distance) so palette isn't 4 identical shades
-            picked: list[RGB] = []
-            for _, raw_rgb in candidates:
-                h, s, v = colorsys.rgb_to_hsv(raw_rgb[0] / 255.0, raw_rgb[1] / 255.0, raw_rgb[2] / 255.0)
-                s = min(1.0, max(0.35, s * 1.2) if s > 0.12 else s)
+        candidates: list[tuple[float, RGB]] = []
+        for freq, r_sum, g_sum, b_sum in buckets.values():
+            r = r_sum // freq
+            g = g_sum // freq
+            b = b_sum // freq
+            _, s, v = colorsys.rgb_to_hsv(r / 255.0, g / 255.0, b / 255.0)
+            if v < 0.08:
+                continue
+            # Strongly favor saturated, colorful accents over gray/black/white
+            vibrancy = (s ** 1.6) * (0.35 + 0.65 * v)
+            score = freq * (0.05 + vibrancy * 4.0)
+            if s < 0.18:
+                score *= 0.12
+            candidates.append((score, (r, g, b)))
+
+        candidates.sort(key=lambda x: x[0], reverse=True)
+
+        # Pick truly distinct colors (wide RGB distance) so similar shades don't repeat
+        picked: list[RGB] = []
+        for _, raw_rgb in candidates:
+            h_v, s, v = colorsys.rgb_to_hsv(raw_rgb[0] / 255.0, raw_rgb[1] / 255.0, raw_rgb[2] / 255.0)
+            if s >= 0.18:
+                s = min(1.0, max(0.40, s * 1.2))
                 v = max(0.88, v)
-                nr, ng, nb = colorsys.hsv_to_rgb(h, s, v)
+            else:
+                v = max(0.55, min(0.92, v * 1.4))
+            nr, ng, nb = colorsys.hsv_to_rgb(h_v, s, v)
+            norm_rgb = (int(nr * 255), int(ng * 255), int(nb * 255))
+            if all(_color_dist_sq(norm_rgb, existing) >= 5200 for existing in picked):
+                picked.append(norm_rgb)
+                if len(picked) >= count:
+                    break
+
+        # Fill remaining slots if wallpaper is monochromatic
+        if len(picked) < count:
+            for _, raw_rgb in candidates:
+                h_v, s, v = colorsys.rgb_to_hsv(raw_rgb[0] / 255.0, raw_rgb[1] / 255.0, raw_rgb[2] / 255.0)
+                if s >= 0.18:
+                    v = max(0.88, v)
+                    s = min(1.0, s * 1.15)
+                nr, ng, nb = colorsys.hsv_to_rgb(h_v, s, v)
                 norm_rgb = (int(nr * 255), int(ng * 255), int(nb * 255))
-                if all(_color_dist_sq(norm_rgb, existing) >= 2200 for existing in picked):
+                if all(_color_dist_sq(norm_rgb, existing) >= 1800 for existing in picked):
                     picked.append(norm_rgb)
                     if len(picked) >= count:
                         break
 
-            # Fill remaining slots if wallpaper is monochromatic
-            if len(picked) < count:
-                for _, raw_rgb in candidates:
-                    h, s, v = colorsys.rgb_to_hsv(raw_rgb[0] / 255.0, raw_rgb[1] / 255.0, raw_rgb[2] / 255.0)
-                    v = max(0.88, v)
-                    nr, ng, nb = colorsys.hsv_to_rgb(h, min(1.0, s * 1.15), v)
-                    norm_rgb = (int(nr * 255), int(ng * 255), int(nb * 255))
-                    if norm_rgb not in picked:
-                        picked.append(norm_rgb)
-                        if len(picked) >= count:
-                            break
-
-            return picked or [(0, 212, 255)]
+        return picked or [(0, 212, 255)]
     except Exception:
         return [(0, 212, 255)]
 
@@ -115,7 +151,11 @@ class WallpaperSensor:
     def get_palette(self, active: bool = True) -> list[RGB]:
         if active:
             now = time.monotonic()
-            if (now - self._last_check) >= self.poll_interval and not self._polling:
+            if (
+                QCoreApplication.instance() is not None
+                and (now - self._last_check) >= self.poll_interval
+                and not self._polling
+            ):
                 self._last_check = now
                 self._polling = True
                 threading.Thread(target=self._poll_bg, daemon=True).start()

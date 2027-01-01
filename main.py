@@ -40,6 +40,7 @@ def main() -> int:
                 profiles=names,
                 active_profile=cfg.active_profile,
                 brightness=window.active_profile.brightness,
+                mode=window.active_profile.mode,
             )
 
     def _sync_tray_state() -> None:
@@ -48,6 +49,7 @@ def main() -> int:
                 profiles=list(cfg.profiles.keys()),
                 active_profile=cfg.active_profile,
                 brightness=window.active_profile.brightness,
+                mode=window.active_profile.mode,
             )
 
     def _quit_app() -> None:
@@ -81,6 +83,7 @@ def main() -> int:
         on_toggle_lights=window.toggle_lights_external,
         active_profile=cfg.active_profile,
         brightness=window.active_profile.brightness,
+        mode=window.active_profile.mode,
     )
     tray_holder.append(tray)
     tray.show()

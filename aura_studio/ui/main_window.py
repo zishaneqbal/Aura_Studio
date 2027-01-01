@@ -59,7 +59,9 @@ from .keyboard_widget import KeyboardWidget
 from .settings_dialog import SettingsDialog
 from .theme import (
     LiquidComboBox,
+    LiquidGlassDialog,
     OpticalSlider,
+    SlidingModePill,
     apply_expo_reveal,
     build_glass_message_dialog,
     create_aura_logo_icon,
@@ -69,6 +71,7 @@ from .theme import (
     get_aura_qss,
     prompt_glass_text,
     show_glass_message,
+    slide_transition_widget,
 )
 
 QUICK_PRESETS = [
@@ -132,7 +135,9 @@ class LiquidBackdrop(QWidget):
 
     def _render_lowres(self) -> QPixmap:
         bw, bh = 96, 60
-        pm = QPixmap(bw, bh)
+        if self._cache is None or self._cache.width() != bw or self._cache.height() != bh:
+            self._cache = QPixmap(bw, bh)
+        pm = self._cache
         pm.fill(QColor(8, 10, 18))
         if self._brightness <= 0.005:
             return pm
@@ -251,12 +256,19 @@ class MainWindow(QMainWindow):
         self._last_panel_mode: str = ""
         self._audio_bar_levels: list[float] = []
         self._last_rendered_zone: tuple[int, int, int] | None = None
+        self._last_rendered_per_key: dict[str, tuple[int, int, int]] = {}
         self._last_rendered_brightness: float = 1.0
         self._crossfade_from_zone: tuple[int, int, int] | None = None
+        self._crossfade_from_per_key: dict[str, tuple[int, int, int]] = {}
         self._crossfade_from_brightness: float = 1.0
         self._crossfade_start: float = 0.0
-        self._crossfade_duration: float = 0.25
+        self._crossfade_duration: float = 0.32
         self._crossfade_active: bool = False
+        self._static_settled: bool = False
+        self._linked_rules_dirty: bool = True
+        self._linked_rules_cache: tuple[dict[str, str], list[tuple[str, str]]] = ({}, [])
+        self._last_fg_pid: int = 0
+        self._last_fg_exe: str = ""
         self._save_dirty: bool = False
         self._save_timer = QTimer(self)
         self._save_timer.setSingleShot(True)
@@ -295,15 +307,15 @@ class MainWindow(QMainWindow):
         self._register_display_power_notification()
         self._register_hid_consumer_raw_input()
 
-        # Auto-detect external keyboards when plugged in or removed
+        # Auto-detect external keyboards when plugged in or removed (WM_DEVICECHANGE handles instant events)
         self._discovery_timer = QTimer(self)
         self._discovery_timer.timeout.connect(self._trigger_hardware_discovery)
-        self._discovery_timer.start(3000)
+        self._discovery_timer.start(15000)
 
         # Sync UI brightness slider when hardware brightness buttons (Fn+F2/F3) are pressed
         self._hw_brightness_timer = QTimer(self)
         self._hw_brightness_timer.timeout.connect(self._poll_hardware_brightness)
-        self._hw_brightness_timer.start(350)
+        self._hw_brightness_timer.start(500)
 
         # Periodic GitHub update check (5s after startup + every 4 hours)
         self._update_check_timer = QTimer(self)
@@ -452,6 +464,8 @@ class MainWindow(QMainWindow):
             vp.setAutoFillBackground(False)
         mode_container = QWidget()
         mode_container.setObjectName("ModeContainer")
+        self._mode_container = mode_container
+        self._mode_pill = SlidingModePill(mode_container)
         mode_lay = QVBoxLayout(mode_container)
         mode_lay.setContentsMargins(0, 0, 2, 0)
         mode_lay.setSpacing(6)
@@ -461,11 +475,13 @@ class MainWindow(QMainWindow):
             btn.setObjectName("ModeBtn")
             btn.setCheckable(True)
             btn.setFixedHeight(34)
+            btn.setCursor(Qt.CursorShape.PointingHandCursor)
             btn.clicked.connect(lambda checked=False, m=mode: self._on_mode_selected(m))
             self._mode_buttons[mode] = btn
             mode_lay.addWidget(btn)
 
         mode_lay.addStretch()
+        mode_container.installEventFilter(self)
         mode_scroll.setWidget(mode_container)
         side_lay.addWidget(mode_scroll, 1)
         body.addWidget(sidebar)
@@ -826,6 +842,10 @@ class MainWindow(QMainWindow):
 
         for m, btn in self._mode_buttons.items():
             btn.setChecked(m == p.mode)
+        active_btn = self._mode_buttons.get(p.mode)
+        if active_btn is not None and hasattr(self, "_mode_pill"):
+            animate_pill = self.isVisible() and not self.isMinimized()
+            self._mode_pill.move_to(active_btn, animate=animate_pill)
 
         self._update_mode_control_visibility(p.mode)
 
@@ -1028,7 +1048,7 @@ class MainWindow(QMainWindow):
             changed = usb_kbs != self._last_usb_kbs
             self._last_usb_kbs = usb_kbs
 
-            if force or changed or not self.controller.get_direct_hid_devices() or (self._hw_poll_cycle % 3 == 0):
+            if force or changed or not self.controller.get_direct_hid_devices():
                 self.controller.scan_direct_hid()
 
             devices = self.controller.get_direct_hid_devices()
@@ -1067,14 +1087,10 @@ class MainWindow(QMainWindow):
         if not notes:
             return
 
-        dlg = QDialog(self)
-        dlg.setWindowTitle(f"What's New in Aura Studio v{APP_VERSION}")
-        dlg.setWindowIcon(create_aura_logo_icon(32))
-        dlg.setMinimumWidth(480)
-        dlg.setStyleSheet(get_aura_qss())
+        dlg = LiquidGlassDialog(self, title=f"What's New in Aura Studio v{APP_VERSION}")
+        dlg.setMinimumWidth(490)
 
-        lay = QVBoxLayout(dlg)
-        lay.setContentsMargins(20, 18, 20, 16)
+        lay = dlg.body_layout
         lay.setSpacing(12)
 
         hdr_row = QHBoxLayout()
@@ -1126,6 +1142,7 @@ class MainWindow(QMainWindow):
 
     def _schedule_save(self) -> None:
         self._save_dirty = True
+        self._linked_rules_dirty = True
         self._save_timer.start()
 
     def _flush_pending_save(self) -> None:
@@ -1135,10 +1152,21 @@ class MainWindow(QMainWindow):
             self._save_dirty = False
             save_config(self.cfg)
 
-    def _start_crossfade(self, duration: float = 0.25) -> None:
+    def _wake_effect_loop(self, run_now: bool = False) -> None:
+        self._static_settled = False
+        self._sync_timer_interval()
+        if run_now:
+            QTimer.singleShot(0, self._on_tick)
+
+    def _start_crossfade(self, duration: float = 0.32, with_sweep: bool = False) -> None:
+        self._static_settled = False
+        if with_sweep and not self.isHidden() and not self.isMinimized():
+            c = self.active_profile.color
+            self.keyboard_widget.trigger_mode_sweep((int(c[0]), int(c[1]), int(c[2])))
         if self._last_rendered_zone is None:
             return
         self._crossfade_from_zone = self._last_rendered_zone
+        self._crossfade_from_per_key = dict(self._last_rendered_per_key)
         self._crossfade_from_brightness = self._last_rendered_brightness
         self._crossfade_start = time.monotonic()
         self._crossfade_duration = max(0.08, float(duration))
@@ -1147,20 +1175,45 @@ class MainWindow(QMainWindow):
 
     # --- Effect Tick ---
 
+    def _poll_lock_indicators(self, now: float) -> None:
+        if (now - self._last_lock_poll) < 0.12:
+            return
+        self._last_lock_poll = now
+        try:
+            get_ks = ctypes.windll.user32.GetKeyState
+            caps_on = bool(get_ks(0x14) & 1)
+            num_on = bool(get_ks(0x90) & 1)
+            self.keyboard_widget.set_lock_indicators(caps_on, num_on)
+        except Exception:
+            pass
+
     def _on_tick(self) -> None:
         if not self._screen_on:
             return
         now = time.monotonic()
         p = self.active_profile
+        hidden = self.isHidden() or self.isMinimized()
+        is_dormant = (p.mode == "Static") or (int(p.brightness) == 0)
+
+        # In settled Static or Brightness=Off state, skip frame math & canvas repaints completely
+        if is_dormant and not self._crossfade_active and self._static_settled:
+            if hidden:
+                self._sync_timer_interval()
+                return
+            self._poll_lock_indicators(now)
+            return
+
         frame = self.engine.compute_frame(p)
 
         zone_color = frame.zone_color
+        display_per_key = frame.per_key_map
         brightness = frame.brightness
         if self._crossfade_active and self._crossfade_from_zone is not None:
             prog = (now - self._crossfade_start) / self._crossfade_duration
             if prog >= 1.0:
                 self._crossfade_active = False
                 self._crossfade_from_zone = None
+                self._crossfade_from_per_key.clear()
                 self._sync_timer_interval()
             else:
                 ease = 1.0 - (1.0 - max(0.0, prog)) ** 3
@@ -1175,12 +1228,26 @@ class MainWindow(QMainWindow):
                     self._crossfade_from_brightness
                     + (brightness - self._crossfade_from_brightness) * ease
                 )
+                from_pk = self._crossfade_from_per_key
+                to_pk = frame.per_key_map
+                if from_pk or to_pk:
+                    blended_pk: dict[str, tuple[int, int, int]] = {}
+                    for k in from_pk.keys() | to_pk.keys():
+                        c0 = from_pk.get(k, (fr, fg, fb))
+                        c1 = to_pk.get(k, (tr, tg, tb))
+                        blended_pk[k] = (
+                            int(c0[0] + (c1[0] - c0[0]) * ease),
+                            int(c0[1] + (c1[1] - c0[1]) * ease),
+                            int(c0[2] + (c1[2] - c0[2]) * ease),
+                        )
+                    display_per_key = blended_pk
 
         self._last_rendered_zone = zone_color
+        self._last_rendered_per_key = dict(display_per_key)
         self._last_rendered_brightness = brightness
 
         # Skip UI rendering when hidden or minimized to save CPU/GPU power
-        if not self.isHidden() and not self.isMinimized():
+        if not hidden:
             # Adaptive battery-aware refresh: cap to ~25 FPS on battery to save power
             if (now - self._last_power_check) >= 5.0:
                 self._last_power_check = now
@@ -1190,6 +1257,7 @@ class MainWindow(QMainWindow):
                     if on_bat != self._on_battery:
                         self._on_battery = on_bat
                         self._sync_timer_interval()
+                        self._sync_background_timers()
                 except Exception:
                     pass
 
@@ -1202,19 +1270,10 @@ class MainWindow(QMainWindow):
                 self._backdrop.update()
 
             self.keyboard_widget.update_colors(
-                zone_color, frame.per_key_map, brightness=brightness
+                zone_color, display_per_key, brightness=brightness
             )
 
-            # Throttle Win32 GetKeyState polling to ~8 Hz
-            if (now - self._last_lock_poll) >= 0.12:
-                self._last_lock_poll = now
-                try:
-                    get_ks = ctypes.windll.user32.GetKeyState
-                    caps_on = bool(get_ks(0x14) & 1)
-                    num_on = bool(get_ks(0x90) & 1)
-                    self.keyboard_widget.set_lock_indicators(caps_on, num_on)
-                except Exception:
-                    pass
+            self._poll_lock_indicators(now)
 
             if p.mode == "Music Rhythm" and frame.audio:
                 bands = frame.audio.bands
@@ -1230,9 +1289,14 @@ class MainWindow(QMainWindow):
             if p.mode == "System Health" and frame.stats:
                 st = frame.stats
                 plug = "AC" if st.power_plugged else "Bat"
-                stats_txt = (
-                    f"CPU: {st.cpu_percent:.0f}%  |  GPU: {st.gpu_temp}°C ({st.gpu_load}%)  |  {plug}: {st.battery_percent}%"
-                )
+                if p.health_source == "GPU Temp":
+                    stats_txt = (
+                        f"CPU: {st.cpu_percent:.0f}%  |  GPU: {st.gpu_temp}°C ({st.gpu_load}%)  |  {plug}: {st.battery_percent}%"
+                    )
+                else:
+                    stats_txt = (
+                        f"CPU: {st.cpu_percent:.0f}%  |  {plug}: {st.battery_percent}%"
+                    )
                 if stats_txt != self._last_stats_text:
                     self._last_stats_text = stats_txt
                     self.stats_lbl.setText(stats_txt)
@@ -1253,17 +1317,31 @@ class MainWindow(QMainWindow):
         if self.controller.asus.needs_admin and not is_admin() and not self.admin_btn.isVisible():
             self.admin_btn.setVisible(True)
         hw_zb = (zone_color, p.brightness)
-        pk_changed = has_external and (frame.per_key_map != self._last_hw_per_key_map)
+        pk_changed = has_external and (display_per_key != self._last_hw_per_key_map)
         if hw_zb != self._last_hw_zone_bright or pk_changed:
             self._last_hw_zone_bright = hw_zb
-            self._last_hw_per_key_map = dict(frame.per_key_map) if has_external else None
-            flat = self.engine.frame_to_flat_list(frame) if has_external else None
+            self._last_hw_per_key_map = dict(display_per_key) if has_external else None
+            if has_external:
+                if display_per_key is frame.per_key_map:
+                    flat = self.engine.frame_to_flat_list(frame)
+                else:
+                    flat = [
+                        display_per_key.get(k, zone_color)
+                        for row in self.engine._active_rows
+                        for k in row
+                        if not k.startswith("__GAP")
+                    ]
+            else:
+                flat = None
             self.controller.submit_frame(
                 zone_color,
                 per_key_colors=flat,
-                per_key_map=frame.per_key_map if has_external else None,
+                per_key_map=display_per_key if has_external else None,
                 brightness=p.brightness,
             )
+        elif is_dormant and not self._crossfade_active:
+            self._static_settled = True
+            self._sync_timer_interval()
 
     # --- Slots ---
 
@@ -1301,40 +1379,63 @@ class MainWindow(QMainWindow):
             except Exception:
                 pass
 
+    def _sync_background_timers(self) -> None:
+        low_power = self.isHidden() or self.isMinimized() or self._on_battery
+        if hasattr(self, "_discovery_timer"):
+            self._discovery_timer.setInterval(30000 if low_power else 15000)
+        if hasattr(self, "_hw_brightness_timer"):
+            self._hw_brightness_timer.setInterval(1000 if low_power else 500)
+
     def _sync_timer_interval(self) -> None:
         if not hasattr(self, "_timer"):
             return
         mode = self.active_profile.mode
+        is_dormant = (mode == "Static") or (int(self.active_profile.brightness) == 0)
+        hidden = self.isHidden() or self.isMinimized()
         base_ms = max(6, int(1000 / max(10, self.cfg.fps_limit)))
-        if self._crossfade_active:
+
+        if is_dormant and not self._crossfade_active:
+            if hidden and self._static_settled:
+                self._timer.stop()
+                return
+            self._timer.setTimerType(Qt.TimerType.CoarseTimer)
+            ms = 250 if self._static_settled else (140 if self._on_battery else 110)
+        elif self._crossfade_active:
+            self._static_settled = False
+            self._timer.setTimerType(Qt.TimerType.CoarseTimer if hidden else Qt.TimerType.PreciseTimer)
             ms = max(25, base_ms) if self._on_battery else base_ms
-        elif mode == "Static":
-            ms = 140 if self._on_battery else 110
         elif mode in ("System Health", "Wallpaper Sync"):
-            ms = 55 if self._on_battery else 35
+            self._static_settled = False
+            self._timer.setTimerType(Qt.TimerType.CoarseTimer)
+            ms = 65 if (self._on_battery or hidden) else 40
         else:
-            ms = max(40, base_ms) if self._on_battery else base_ms
+            self._static_settled = False
+            self._timer.setTimerType(Qt.TimerType.CoarseTimer if hidden else Qt.TimerType.PreciseTimer)
+            ms = max(40, base_ms) if (self._on_battery or hidden) else base_ms
+
         self._timer.setInterval(ms)
+        if not self._timer.isActive():
+            self._timer.start()
 
     def _update_fps(self, fps: int) -> None:
         self._sync_timer_interval()
 
     def _on_mode_selected(self, mode: str) -> None:
-        self._start_crossfade(0.25)
         self.active_profile.mode = mode
+        self._start_crossfade(0.32, with_sweep=True)
         self._schedule_save()
         self._last_hw_zone_bright = None
         self._last_hw_per_key_map = None
         self._load_profile_into_ui(self.active_profile)
-        self._sync_timer_interval()
-        QTimer.singleShot(0, self._on_tick)
+        self._wake_effect_loop(run_now=True)
 
     def _on_profile_changed(self, name: str) -> None:
         if name in self.cfg.profiles:
-            self._start_crossfade(0.25)
             self.cfg.active_profile = name
+            self._start_crossfade(0.32, with_sweep=True)
             self._schedule_save()
             self._load_profile_into_ui(self.active_profile)
+            self._wake_effect_loop(run_now=True)
 
     def select_profile_external(self, name: str) -> None:
         self._on_profile_changed(name)
@@ -1362,9 +1463,11 @@ class MainWindow(QMainWindow):
             speed=cur.speed,
         )
         self.cfg.active_profile = name
+        self._linked_rules_dirty = True
         save_config(self.cfg)
         self._rebuild_profile_combo()
         self._load_profile_into_ui(self.active_profile)
+        self._wake_effect_loop(run_now=True)
 
     def _on_rename_profile(self) -> None:
         old_name = self.cfg.active_profile
@@ -1386,9 +1489,11 @@ class MainWindow(QMainWindow):
         prof.name = new_name
         self.cfg.profiles[new_name] = prof
         self.cfg.active_profile = new_name
+        self._linked_rules_dirty = True
         save_config(self.cfg)
         self._rebuild_profile_combo()
         self._load_profile_into_ui(self.active_profile)
+        self._wake_effect_loop()
 
     def _build_delete_profile_dialog(self, profile_name: str) -> QDialog:
         """Build a Dark Optical Liquid Glass confirmation dialog before deleting a profile."""
@@ -1419,9 +1524,11 @@ class MainWindow(QMainWindow):
         del self.cfg.profiles[cur_name]
         next_name = next(iter(self.cfg.profiles))
         self.cfg.active_profile = next_name
+        self._linked_rules_dirty = True
         save_config(self.cfg)
         self._rebuild_profile_combo()
         self._load_profile_into_ui(self.active_profile)
+        self._wake_effect_loop(run_now=True)
 
     def _apply_preset_color(self, rgb: list[int]) -> None:
         self._start_crossfade(0.22)
@@ -1430,12 +1537,14 @@ class MainWindow(QMainWindow):
         self._update_color_button(self.primary_btn, rgb, pri_lbl)
         self._rebuild_profile_combo()
         self._schedule_save()
+        self._wake_effect_loop()
 
     def _pick_color(self, is_primary: bool) -> None:
         cur = self.active_profile.color if is_primary else self.active_profile.secondary_color
         dlg = QColorDialog(QColor(cur[0], cur[1], cur[2]), self)
         dlg.setWindowTitle("Pick RGB Color")
         dlg.setOption(QColorDialog.ColorDialogOption.DontUseNativeDialog, True)
+        apply_expo_reveal(dlg, duration_ms=220)
         bbox = dlg.findChild(QDialogButtonBox)
         if bbox is not None:
             ok_btn = bbox.button(QDialogButtonBox.StandardButton.Ok)
@@ -1462,15 +1571,18 @@ class MainWindow(QMainWindow):
                     self.active_profile.secondary_color = rgb
                     self._update_color_button(self.secondary_btn, rgb, sec_lbl)
                 self._schedule_save()
+                self._wake_effect_loop()
 
     def _on_key_painted(self, key_name: str) -> None:
         p = self.active_profile
         p.per_key_colors[key_name] = list(p.color)
         self._schedule_save()
+        self._wake_effect_loop(run_now=True)
 
     def _on_clear_perkey(self) -> None:
         self.active_profile.per_key_colors.clear()
         self._schedule_save()
+        self._wake_effect_loop(run_now=True)
 
     def _notify_tray_state(self) -> None:
         if self._on_tray_state_changed:
@@ -1480,12 +1592,14 @@ class MainWindow(QMainWindow):
         """Refresh UI, hardware target, layout, FPS, and tray after full settings backup import."""
         self.controller.set_device_target(self.cfg.device_target)
         self.controller.set_disabled_devices(self.cfg.disabled_devices)
+        self._linked_rules_dirty = True
         self._update_fps(self.cfg.fps_limit)
         self._rebuild_profile_combo()
         self._sync_detected_keyboard_layout()
         self._load_profile_into_ui(self.active_profile)
         self._refresh_status_label()
         self._notify_tray_state()
+        self._wake_effect_loop(run_now=True)
 
     @staticmethod
     def _read_cstr(data: bytes, offset: int, utf16: bool = False) -> str:
@@ -1717,14 +1831,10 @@ class MainWindow(QMainWindow):
             part.strip().lower() for part in (prof.app_exe or "").split(",") if part.strip()
         }
 
-        dlg = QDialog(self)
-        dlg.setWindowTitle(f"Link App / Game - {prof.name}")
-        dlg.setWindowIcon(create_aura_logo_icon(32))
-        dlg.setMinimumSize(460, 480)
-        dlg.setStyleSheet(get_aura_qss())
+        dlg = LiquidGlassDialog(self, title=f"Link App / Game - {prof.name}")
+        dlg.setMinimumSize(470, 510)
 
-        lay = QVBoxLayout(dlg)
-        lay.setContentsMargins(18, 16, 18, 16)
+        lay = dlg.body_layout
         lay.setSpacing(10)
 
         hdr = QLabel(f"LINK APPS TO '{prof.name.upper()}'")
@@ -1972,7 +2082,6 @@ class MainWindow(QMainWindow):
             threading.Thread(target=_worker, daemon=True).start()
 
         _maybe_refresh_apps()
-        apply_expo_reveal(dlg, duration_ms=260)
         try:
             if dlg.exec() != QDialog.DialogCode.Accepted:
                 return
@@ -1983,29 +2092,16 @@ class MainWindow(QMainWindow):
             except Exception:
                 pass
         prof.app_exe = exe_input.text().strip()
+        self._linked_rules_dirty = True
         save_config(self.cfg)
         self._load_profile_into_ui(prof)
         if prof.app_exe and not self.cfg.app_auto_switch:
             self.cfg.app_auto_switch = True
             save_config(self.cfg)
 
-    def _get_foreground_window_info(self) -> tuple[str, str]:
-        try:
-            hwnd = ctypes.windll.user32.GetForegroundWindow()
-            if not hwnd:
-                return "", ""
-            pid = wintypes.DWORD(0)
-            ctypes.windll.user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
-            exe = psutil.Process(pid.value).name().lower() if pid.value else ""
-            buf = ctypes.create_unicode_buffer(512)
-            ctypes.windll.user32.GetWindowTextW(hwnd, buf, 512)
-            return exe, (buf.value or "").strip().lower()
-        except Exception:
-            return "", ""
-
-    def _poll_foreground_app_profile(self) -> None:
-        if not self.cfg.app_auto_switch:
-            return
+    def _rebuild_linked_rules(self) -> tuple[dict[str, str], list[tuple[str, str]]]:
+        if not self._linked_rules_dirty:
+            return self._linked_rules_cache
         linked_exes: dict[str, str] = {}
         linked_titles: list[tuple[str, str]] = []
         for pname, prof in self.cfg.profiles.items():
@@ -2019,17 +2115,53 @@ class MainWindow(QMainWindow):
                         linked_titles.append((title_key, pname))
                 else:
                     linked_exes[tok] = pname
+        # Check longest title match first so "YouTube Music" beats "YouTube"
+        linked_titles.sort(key=lambda x: len(x[0]), reverse=True)
+        self._linked_rules_cache = (linked_exes, linked_titles)
+        self._linked_rules_dirty = False
+        return self._linked_rules_cache
+
+    def _get_foreground_window_info(self, need_title: bool = False) -> tuple[str, str]:
+        try:
+            hwnd = ctypes.windll.user32.GetForegroundWindow()
+            if not hwnd:
+                return "", ""
+            pid = wintypes.DWORD(0)
+            ctypes.windll.user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+            pid_val = int(pid.value)
+            if not pid_val:
+                exe = ""
+            elif pid_val == self._last_fg_pid:
+                exe = self._last_fg_exe
+            else:
+                exe = psutil.Process(pid_val).name().lower()
+                self._last_fg_pid = pid_val
+                self._last_fg_exe = exe
+            title = ""
+            if need_title and exe in self._BROWSER_EXES:
+                buf = ctypes.create_unicode_buffer(512)
+                ctypes.windll.user32.GetWindowTextW(hwnd, buf, 512)
+                title = (buf.value or "").strip().lower()
+            return exe, title
+        except Exception:
+            self._last_fg_pid = 0
+            self._last_fg_exe = ""
+            return "", ""
+
+    def _poll_foreground_app_profile(self) -> None:
+        if not self.cfg.app_auto_switch:
+            return
+        linked_exes, linked_titles = self._rebuild_linked_rules()
         if not linked_exes and not linked_titles:
             return
 
-        fg_exe, fg_title = self._get_foreground_window_info()
+        fg_exe, fg_title = self._get_foreground_window_info(need_title=bool(linked_titles))
         if not fg_exe and not fg_title:
             return
 
         matched_profile = linked_exes.get(fg_exe)
         if not matched_profile and linked_titles and fg_title and fg_exe in self._BROWSER_EXES:
-            # Check longest title match first so "YouTube Music" beats "YouTube"
-            for title_key, pname in sorted(linked_titles, key=lambda x: len(x[0]), reverse=True):
+            for title_key, pname in linked_titles:
                 if title_key in fg_title:
                     matched_profile = pname
                     break
@@ -2081,15 +2213,17 @@ class MainWindow(QMainWindow):
             ),
         ]
 
-        dlg = QDialog(self)
-        dlg.setWindowTitle("Welcome Tutorial - Aura Studio")
-        dlg.setWindowIcon(create_aura_logo_icon(32))
-        dlg.setMinimumSize(500, 310)
-        dlg.setStyleSheet(get_aura_qss())
+        dlg = LiquidGlassDialog(self, title="Welcome Tutorial - Aura Studio")
+        dlg.setMinimumSize(520, 345)
 
-        lay = QVBoxLayout(dlg)
-        lay.setContentsMargins(20, 18, 20, 16)
+        lay = dlg.body_layout
         lay.setSpacing(12)
+
+        page_wrap = QWidget()
+        page_wrap.setObjectName("TransparentPane")
+        pw_lay = QVBoxLayout(page_wrap)
+        pw_lay.setContentsMargins(0, 0, 0, 0)
+        pw_lay.setSpacing(12)
 
         hdr_row = QHBoxLayout()
         hdr_row.setSpacing(12)
@@ -2114,7 +2248,7 @@ class MainWindow(QMainWindow):
         step_badge.setObjectName("ValueBadge")
         step_badge.setAlignment(Qt.AlignmentFlag.AlignCenter)
         hdr_row.addWidget(step_badge, 0, Qt.AlignmentFlag.AlignVCenter)
-        lay.addLayout(hdr_row)
+        pw_lay.addLayout(hdr_row)
 
         card = QFrame()
         card.setObjectName("SubCard")
@@ -2124,15 +2258,19 @@ class MainWindow(QMainWindow):
         body_lbl.setWordWrap(True)
         body_lbl.setStyleSheet("color: #DCE4F2; font-size: 12.5px;")
         c_lay.addWidget(body_lbl)
-        lay.addWidget(card, 1)
+        pw_lay.addWidget(card, 1)
+        lay.addWidget(page_wrap, 1)
 
         foot = QHBoxLayout()
         foot.setSpacing(8)
         skip_btn = QPushButton("Skip Tutorial")
+        skip_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         skip_btn.clicked.connect(dlg.reject)
         back_btn = QPushButton("Back")
+        back_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         next_btn = QPushButton("Next")
         next_btn.setObjectName("AccentBtn")
+        next_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         foot.addWidget(skip_btn)
         foot.addStretch()
         foot.addWidget(back_btn)
@@ -2154,12 +2292,12 @@ class MainWindow(QMainWindow):
         def _on_back() -> None:
             if idx_state[0] > 0:
                 idx_state[0] -= 1
-                _render()
+                slide_transition_widget(page_wrap, _render, direction=-1, duration_ms=240)
 
         def _on_next() -> None:
             if idx_state[0] < len(steps) - 1:
                 idx_state[0] += 1
-                _render()
+                slide_transition_widget(page_wrap, _render, direction=1, duration_ms=240)
             else:
                 dlg.accept()
 
@@ -2182,8 +2320,15 @@ class MainWindow(QMainWindow):
         level = max(0, min(3, int(level)))
         if level == int(self.active_profile.brightness):
             return
+        was_off = int(self.active_profile.brightness) == 0
         self.controller.sync_brightness_cache(level)
         self.active_profile.brightness = level
+        if level > 0:
+            self._last_nonzero_brightness = level
+            if was_off:
+                self.engine._last_time = time.monotonic()
+        self._last_hw_zone_bright = None
+        self._last_hw_per_key_map = None
         self.brightness_slider.blockSignals(True)
         self.brightness_slider.setValue(level)
         self.brightness_slider.blockSignals(False)
@@ -2191,6 +2336,8 @@ class MainWindow(QMainWindow):
         if push_to_hardware:
             self.controller.set_brightness(level)
         self._schedule_save()
+        self._notify_tray_state()
+        self._wake_effect_loop(run_now=True)
 
     def _poll_hardware_brightness(self) -> None:
         if not self._screen_on and self.cfg.follow_screen_power:
@@ -2204,14 +2351,20 @@ class MainWindow(QMainWindow):
 
     def _on_brightness_changed(self, val: int) -> None:
         val = max(0, min(3, int(val)))
+        was_off = int(self.active_profile.brightness) == 0
         self._last_ui_brightness_ts = time.monotonic()
         if val > 0:
             self._last_nonzero_brightness = val
+            if was_off:
+                self.engine._last_time = time.monotonic()
         self.active_profile.brightness = val
+        self._last_hw_zone_bright = None
+        self._last_hw_per_key_map = None
         self.brightness_val_lbl.setText(BRIGHTNESS_LABELS[val])
         self.controller.set_brightness(val)
         self._schedule_save()
         self._notify_tray_state()
+        self._wake_effect_loop(run_now=True)
 
     def set_brightness_external(self, val: int) -> None:
         self.brightness_slider.setValue(val)
@@ -2238,6 +2391,7 @@ class MainWindow(QMainWindow):
         self.active_profile.set_mode_style(self.active_profile.mode, style)
         self._update_mode_control_visibility(self.active_profile.mode)
         self._schedule_save()
+        self._wake_effect_loop(run_now=True)
 
     def _on_music_palette_changed(self, palette: str) -> None:
         self.active_profile.music_palette = palette
@@ -2268,11 +2422,35 @@ class MainWindow(QMainWindow):
         self._force_quit = True
         self.close()
 
+    def eventFilter(self, watched, event) -> bool:
+        if watched is getattr(self, "_mode_container", None) and event.type() in (
+            QEvent.Type.Resize,
+            QEvent.Type.LayoutRequest,
+        ):
+            self._mode_pill.sync_to_target()
+        return super().eventFilter(watched, event)
+
     def showEvent(self, event) -> None:
         super().showEvent(event)
         if not self._win32_icon_applied:
             self._win32_icon_applied = True
             self._apply_win32_taskbar_icon()
+        if hasattr(self, "_mode_pill"):
+            self._mode_pill.sync_to_target()
+            QTimer.singleShot(0, self._mode_pill.sync_to_target)
+        self._sync_background_timers()
+        self._wake_effect_loop()
+
+    def hideEvent(self, event) -> None:
+        super().hideEvent(event)
+        self._sync_background_timers()
+        self._sync_timer_interval()
+
+    def changeEvent(self, event) -> None:
+        super().changeEvent(event)
+        if event.type() == QEvent.Type.WindowStateChange:
+            self._sync_background_timers()
+            self._wake_effect_loop()
 
     def _apply_win32_taskbar_icon(self) -> None:
         """Explicitly set Win32 WM_SETICON & class icon with proper 64-bit handles."""
@@ -2524,6 +2702,7 @@ class MainWindow(QMainWindow):
                 self.controller.submit_frame((0, 0, 0), brightness=0)
             else:
                 self.controller.set_brightness(self.active_profile.brightness)
+                self._wake_effect_loop(run_now=True)
 
     def closeEvent(self, event) -> None:
         if self.cfg.minimize_to_tray and not self._force_quit:

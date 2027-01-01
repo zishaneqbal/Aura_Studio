@@ -1,11 +1,34 @@
 """Liquid Glass QSS theme and Aura Studio multi-resolution vector logo."""
 
+import os
 import tempfile
 from pathlib import Path
 
-from PySide6.QtCore import QEasingCurve, QPointF, QPropertyAnimation, QRectF, Qt
+from PySide6.QtCore import (
+    QEasingCurve,
+    QParallelAnimationGroup,
+    QPoint,
+    QPointF,
+    QPropertyAnimation,
+    QRect,
+    QRectF,
+    Qt,
+)
 from PySide6.QtGui import QColor, QIcon, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap, QRadialGradient
-from PySide6.QtWidgets import QComboBox, QGraphicsOpacityEffect, QListView, QSlider
+from PySide6.QtWidgets import (
+    QComboBox,
+    QDialog,
+    QFrame,
+    QGraphicsOpacityEffect,
+    QHBoxLayout,
+    QLabel,
+    QListView,
+    QPushButton,
+    QSizePolicy,
+    QSlider,
+    QVBoxLayout,
+    QWidget,
+)
 
 def _ensure_check_icon_path() -> str:
     """Create a crisp 32x32 checkmark PNG in temp dir for QCheckBox::indicator:checked."""
@@ -125,6 +148,56 @@ QDialog {
         stop:0 #10131D,
         stop:1 #080A12);
     color: #C6CBD6;
+}
+
+/* Level 3 Frameless Optical Glass Modal Shell (.optical-modal-card) */
+QFrame#ModalShell {
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
+        stop:0 rgba(30, 35, 52, 248),
+        stop:0.18 rgba(20, 24, 37, 246),
+        stop:0.55 rgba(14, 17, 27, 249),
+        stop:1 rgba(8, 10, 18, 252));
+    border: 1px solid rgba(255, 255, 255, 48);
+    border-top: 1.5px solid rgba(255, 255, 255, 118);
+    border-bottom: 1px solid rgba(255, 255, 255, 20);
+    border-radius: 20px;
+}
+
+QFrame#ModalTitleBar {
+    background: transparent;
+    border: none;
+    border-bottom: 1px solid rgba(255, 255, 255, 16);
+}
+
+QLabel#ModalTitleText {
+    font-family: "Space Grotesk", "Inter", "Segoe UI Variable", "Segoe UI", sans-serif;
+    font-size: 13px;
+    font-weight: 700;
+    color: #F5F6FA;
+    letter-spacing: 0.4px;
+}
+
+QPushButton#ModalCloseBtn {
+    background: rgba(255, 255, 255, 14);
+    color: #C6CBD6;
+    border: 1px solid rgba(255, 255, 255, 32);
+    border-top: 1px solid rgba(255, 255, 255, 72);
+    border-radius: 13px;
+    padding: 0px;
+    font-size: 13px;
+    font-weight: 700;
+}
+
+QPushButton#ModalCloseBtn:hover {
+    background: rgba(244, 63, 94, 72);
+    border: 1px solid rgba(244, 63, 94, 165);
+    color: #FFFFFF;
+}
+
+QPushButton#ModalCloseBtn:pressed {
+    background: rgba(225, 29, 72, 135);
+    border: 1px solid #F43F5E;
+    color: #FFFFFF;
 }
 
 /* Level 1: Optical Glass Base Cards & Cobalt-Rim Interactive */
@@ -292,9 +365,15 @@ QPushButton#UpdateReadyBtn {
 }
 
 QPushButton#UpdateReadyBtn:hover {
-    background: rgba(16, 185, 129, 108);
-    border-color: #34D399;
+    background: rgba(16, 185, 129, 118);
+    border: 1px solid rgba(110, 231, 183, 210);
     color: #FFFFFF;
+}
+
+QPushButton#UpdateReadyBtn:pressed {
+    background: rgba(5, 150, 105, 170);
+    border: 1px solid rgba(52, 211, 153, 190);
+    color: #ECFDF5;
 }
 
 QPushButton#UpdateReadyBtn:disabled {
@@ -311,7 +390,7 @@ QPushButton#AccentBtn {
         stop:1 #1D4ED8);
     color: #FFFFFF;
     border: 1px solid rgba(59, 130, 246, 185);
-    border-top: 1.5px solid rgba(147, 197, 253, 215);
+    border-top: 1.5px solid rgba(147, 197, 253, 220);
     font-weight: 700;
 }
 
@@ -319,7 +398,18 @@ QPushButton#AccentBtn:hover {
     background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
         stop:0 #60A5FA,
         stop:0.5 #3B82F6,
-        stop:1 #1D4ED8);
+        stop:1 #2563EB);
+    border: 1.5px solid rgba(147, 197, 253, 235);
+    border-top: 1.5px solid #FFFFFF;
+}
+
+QPushButton#AccentBtn:pressed {
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
+        stop:0 #1D4ED8,
+        stop:0.5 #1E40AF,
+        stop:1 #1E3A8A);
+    border: 1.5px solid rgba(59, 130, 246, 200);
+    border-top: 1px solid rgba(30, 58, 138, 220);
 }
 
 QPushButton:disabled {
@@ -345,9 +435,15 @@ QPushButton#DangerBtn {
 }
 
 QPushButton#DangerBtn:hover {
-    background: rgba(244, 63, 94, 95);
-    border-color: #F43F5E;
+    background: rgba(244, 63, 94, 105);
+    border-color: #FB7185;
     color: #FFFFFF;
+}
+
+QPushButton#DangerBtn:pressed {
+    background: rgba(190, 18, 60, 170);
+    border-color: #F43F5E;
+    color: #FFE4E6;
 }
 
 /* Colorful Optical Liquid Glass Action Buttons (Settings) */
@@ -362,9 +458,15 @@ QPushButton#CyanGlassBtn {
 }
 
 QPushButton#CyanGlassBtn:hover {
-    background: rgba(6, 182, 212, 105);
+    background: rgba(6, 182, 212, 115);
     border-color: #22D3EE;
     color: #FFFFFF;
+}
+
+QPushButton#CyanGlassBtn:pressed {
+    background: rgba(14, 116, 144, 190);
+    border-color: #06B6D4;
+    color: #ECFEFF;
 }
 
 QPushButton#VioletGlassBtn {
@@ -378,9 +480,50 @@ QPushButton#VioletGlassBtn {
 }
 
 QPushButton#VioletGlassBtn:hover {
-    background: rgba(139, 92, 246, 108);
+    background: rgba(139, 92, 246, 118);
     border-color: #A78BFA;
     color: #FFFFFF;
+}
+
+QPushButton#VioletGlassBtn:pressed {
+    background: rgba(91, 33, 182, 190);
+    border-color: #8B5CF6;
+    color: #F5F3FF;
+}
+
+QWidget#ModalBody, QWidget#TransparentPane {
+    background: transparent;
+    border: none;
+}
+
+/* Orange Optical Glass Action Button (Copy Diagnostics) */
+QPushButton#OrangeGlassBtn {
+    background: rgba(16, 19, 29, 175);
+    color: #E2E8F0;
+    border: 1px solid rgba(255, 255, 255, 42);
+    border-top: 1.5px solid rgba(255, 255, 255, 92);
+    border-bottom: 1px solid rgba(255, 255, 255, 20);
+    border-radius: 16px;
+    padding: 0px 16px;
+    font-weight: 600;
+}
+
+QPushButton#OrangeGlassBtn:hover {
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
+        stop:0 rgba(251, 146, 60, 92),
+        stop:0.5 rgba(249, 115, 22, 130),
+        stop:1 rgba(194, 65, 12, 175));
+    color: #FFFFFF;
+    border: 1px solid rgba(251, 146, 60, 195);
+    border-top: 1.5px solid rgba(254, 215, 170, 225);
+}
+
+QPushButton#OrangeGlassBtn:pressed {
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
+        stop:0 rgba(194, 65, 12, 195),
+        stop:1 rgba(154, 52, 18, 225));
+    color: #FFF7ED;
+    border: 1px solid rgba(249, 115, 22, 185);
 }
 
 QPushButton#BlueGlassBtn {
@@ -394,9 +537,15 @@ QPushButton#BlueGlassBtn {
 }
 
 QPushButton#BlueGlassBtn:hover {
-    background: rgba(59, 130, 246, 108);
+    background: rgba(59, 130, 246, 118);
     border-color: #60A5FA;
     color: #FFFFFF;
+}
+
+QPushButton#BlueGlassBtn:pressed {
+    background: rgba(30, 64, 175, 195);
+    border-color: #3B82F6;
+    color: #EFF6FF;
 }
 
 QScrollArea#ModeScroll, QWidget#ModeContainer {
@@ -406,7 +555,7 @@ QScrollArea#ModeScroll, QWidget#ModeContainer {
 
 QPushButton#ModeBtn {
     text-align: left;
-    padding: 7px 14px;
+    padding: 7px 14px 7px 16px;
     border-radius: 16px;
     background: transparent;
     border: 1px solid transparent;
@@ -414,7 +563,7 @@ QPushButton#ModeBtn {
     font-weight: 600;
 }
 
-QPushButton#ModeBtn:hover {
+QPushButton#ModeBtn:!checked:hover {
     background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
         stop:0 rgba(255, 255, 255, 22),
         stop:1 rgba(255, 255, 255, 8));
@@ -423,16 +572,17 @@ QPushButton#ModeBtn:hover {
     color: #F5F6FA;
 }
 
-/* Optical Active Pill (.optical-active-pill) */
-QPushButton#ModeBtn:checked {
-    background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
-        stop:0 rgba(37, 99, 235, 71),
-        stop:0.50 rgba(37, 99, 235, 31),
-        stop:1 rgba(255, 255, 255, 10));
-    border: 1px solid rgba(59, 130, 246, 115);
-    border-top: 1.5px solid rgba(147, 197, 253, 166);
-    border-bottom: 1px solid rgba(37, 99, 235, 64);
+QPushButton#ModeBtn:pressed {
+    background: rgba(59, 130, 246, 36);
     color: #FFFFFF;
+}
+
+/* Active text contrast while SlidingModePill glides behind the checked button */
+QPushButton#ModeBtn:checked {
+    background: transparent;
+    border: 1px solid transparent;
+    color: #FFFFFF;
+    font-weight: 700;
 }
 
 /* Recessed OpticalSelect Trigger (.optical-glass-input well) */
@@ -704,9 +854,11 @@ def apply_expo_reveal(widget, duration_ms: int = 280) -> None:
         pass
 
 
-def fade_in_widget(widget, duration_ms: int = 200) -> None:
-    """Briefly fade in a child widget and remove QGraphicsOpacityEffect afterward."""
+def fade_in_widget(widget, duration_ms: int = 210, slide_y: int = 8) -> None:
+    """Smoothly fade and subtly lift a child widget, cleaning up temporary effects afterward."""
     if widget is None or not widget.isVisible():
+        return
+    if os.environ.get("QT_QPA_PLATFORM") == "offscreen":
         return
     try:
         prev_anim = getattr(widget, "_fade_in_anim", None)
@@ -717,22 +869,513 @@ def fade_in_widget(widget, duration_ms: int = 200) -> None:
             effect = QGraphicsOpacityEffect(widget)
             widget.setGraphicsEffect(effect)
         effect.setOpacity(0.0)
-        anim = QPropertyAnimation(effect, b"opacity", widget)
-        anim.setDuration(max(80, int(duration_ms)))
-        anim.setStartValue(0.0)
-        anim.setEndValue(1.0)
-        anim.setEasingCurve(QEasingCurve.Type.OutCubic)
+
+        group = QParallelAnimationGroup(widget)
+        fade = QPropertyAnimation(effect, b"opacity", widget)
+        fade.setDuration(max(80, int(duration_ms)))
+        fade.setStartValue(0.0)
+        fade.setEndValue(1.0)
+        fade.setEasingCurve(QEasingCurve.Type.OutCubic)
+        group.addAnimation(fade)
+
+        end_pos = widget.pos()
+        if slide_y and (end_pos.x() > 0 or end_pos.y() > 0):
+            start_pos = QPoint(end_pos.x(), end_pos.y() + int(slide_y))
+            widget.move(start_pos)
+            pos_anim = QPropertyAnimation(widget, b"pos", widget)
+            pos_anim.setDuration(max(100, int(duration_ms) + 20))
+            pos_anim.setStartValue(start_pos)
+            pos_anim.setEndValue(end_pos)
+            pos_anim.setEasingCurve(QEasingCurve.Type.OutCubic)
+            group.addAnimation(pos_anim)
 
         def _cleanup() -> None:
-            if getattr(widget, "_fade_in_anim", None) is anim:
+            if getattr(widget, "_fade_in_anim", None) is group:
                 widget._fade_in_anim = None
                 widget.setGraphicsEffect(None)
 
-        anim.finished.connect(_cleanup)
-        widget._fade_in_anim = anim
-        anim.start()
+        group.finished.connect(_cleanup)
+        widget._fade_in_anim = group
+        group.start()
     except Exception:
         pass
+
+
+def slide_transition_widget(
+    widget: QWidget,
+    update_fn,
+    direction: int = 1,
+    duration_ms: int = 240,
+    distance: int = 34,
+) -> None:
+    """Capture current widget visual, invoke update_fn(), and crossfade-slide old -> new."""
+    parent = widget.parentWidget() if widget is not None else None
+    if (
+        widget is None
+        or parent is None
+        or not widget.isVisible()
+        or widget.width() <= 0
+        or widget.height() <= 0
+        or os.environ.get("QT_QPA_PLATFORM") == "offscreen"
+    ):
+        update_fn()
+        return
+
+    try:
+        prev = getattr(widget, "_slide_anim_group", None)
+        if prev is not None:
+            prev.stop()
+        old_snap = getattr(widget, "_slide_old_snap", None)
+        if old_snap is not None:
+            old_snap.deleteLater()
+            widget._slide_old_snap = None
+
+        pm = widget.grab()
+        orig_geo = widget.geometry()
+        sign = 1 if direction >= 0 else -1
+        shift = int(distance) * sign
+
+        snap = QLabel(parent)
+        snap.setPixmap(pm)
+        snap.setGeometry(orig_geo)
+        snap.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        snap.show()
+        snap.raise_()
+
+        snap_fx = QGraphicsOpacityEffect(snap)
+        snap.setGraphicsEffect(snap_fx)
+        snap_fx.setOpacity(1.0)
+
+        update_fn()
+
+        new_fx = widget.graphicsEffect()
+        if not isinstance(new_fx, QGraphicsOpacityEffect):
+            new_fx = QGraphicsOpacityEffect(widget)
+            widget.setGraphicsEffect(new_fx)
+        new_fx.setOpacity(0.0)
+
+        in_start = QPoint(orig_geo.x() + shift, orig_geo.y())
+        in_end = QPoint(orig_geo.x(), orig_geo.y())
+        out_end = QPoint(orig_geo.x() - shift, orig_geo.y())
+        widget.move(in_start)
+
+        group = QParallelAnimationGroup(widget)
+
+        a_out_op = QPropertyAnimation(snap_fx, b"opacity", group)
+        a_out_op.setDuration(max(120, int(duration_ms * 0.8)))
+        a_out_op.setStartValue(1.0)
+        a_out_op.setEndValue(0.0)
+        a_out_op.setEasingCurve(QEasingCurve.Type.OutCubic)
+
+        a_out_pos = QPropertyAnimation(snap, b"pos", group)
+        a_out_pos.setDuration(max(140, int(duration_ms)))
+        a_out_pos.setStartValue(in_end)
+        a_out_pos.setEndValue(out_end)
+        a_out_pos.setEasingCurve(QEasingCurve.Type.OutCubic)
+
+        a_in_op = QPropertyAnimation(new_fx, b"opacity", group)
+        a_in_op.setDuration(max(140, int(duration_ms)))
+        a_in_op.setStartValue(0.0)
+        a_in_op.setEndValue(1.0)
+        a_in_op.setEasingCurve(QEasingCurve.Type.OutCubic)
+
+        a_in_pos = QPropertyAnimation(widget, b"pos", group)
+        a_in_pos.setDuration(max(140, int(duration_ms)))
+        a_in_pos.setStartValue(in_start)
+        a_in_pos.setEndValue(in_end)
+        a_in_pos.setEasingCurve(QEasingCurve.Type.OutCubic)
+
+        for anim in (a_out_op, a_out_pos, a_in_op, a_in_pos):
+            group.addAnimation(anim)
+
+        def _cleanup() -> None:
+            try:
+                snap.deleteLater()
+            except Exception:
+                pass
+            if getattr(widget, "_slide_old_snap", None) is snap:
+                widget._slide_old_snap = None
+            if getattr(widget, "_slide_anim_group", None) is group:
+                widget._slide_anim_group = None
+                widget.setGraphicsEffect(None)
+                widget.move(in_end)
+
+        widget._slide_old_snap = snap
+        widget._slide_anim_group = group
+        group.finished.connect(_cleanup)
+        group.start()
+    except Exception:
+        update_fn()
+
+
+class SlidingModePill(QWidget):
+    """Floating .optical-active-pill capsule that glides between active sidebar mode buttons."""
+
+    def __init__(self, parent=None) -> None:
+        super().__init__(parent)
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground, True)
+        self._anim: QPropertyAnimation | None = None
+        self._target_btn: QPushButton | None = None
+        self.hide()
+
+    def paintEvent(self, event) -> None:
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        r = QRectF(0.75, 0.75, max(1.0, self.width() - 1.5), max(1.0, self.height() - 1.5))
+
+        fill_grad = QLinearGradient(0, r.top(), 0, r.bottom())
+        fill_grad.setColorAt(0.0, QColor(59, 130, 246, 86))
+        fill_grad.setColorAt(0.48, QColor(37, 99, 235, 42))
+        fill_grad.setColorAt(1.0, QColor(255, 255, 255, 14))
+
+        rim_grad = QLinearGradient(0, r.top(), 0, r.bottom())
+        rim_grad.setColorAt(0.0, QColor(147, 197, 253, 195))
+        rim_grad.setColorAt(0.45, QColor(59, 130, 246, 130))
+        rim_grad.setColorAt(1.0, QColor(37, 99, 235, 72))
+
+        p.setBrush(fill_grad)
+        p.setPen(QPen(rim_grad, 1.3))
+        p.drawRoundedRect(r, 16.0, 16.0)
+        p.end()
+
+    def sync_to_target(self) -> None:
+        if self._target_btn is None:
+            return
+        if self._anim is not None and self._anim.state() == QPropertyAnimation.State.Running:
+            target = self._target_btn.geometry()
+            if target.width() > 0 and target.height() > 0:
+                self._anim.setEndValue(target)
+            return
+        self.move_to(self._target_btn, animate=False)
+
+    def move_to(self, btn: QPushButton, animate: bool = True) -> None:
+        if btn is None:
+            return
+        self._target_btn = btn
+        target = btn.geometry()
+        if target.width() <= 0 or target.height() <= 0:
+            return
+        self.lower()
+        self.show()
+        if (
+            not animate
+            or not self.isVisible()
+            or os.environ.get("QT_QPA_PLATFORM") == "offscreen"
+            or self.geometry() == target
+            or self.width() <= 0
+        ):
+            if self._anim is not None:
+                self._anim.stop()
+                self._anim = None
+            self.setGeometry(target)
+            return
+
+        if self._anim is not None:
+            self._anim.stop()
+        anim = QPropertyAnimation(self, b"geometry", self)
+        anim.setDuration(260)
+        anim.setStartValue(self.geometry())
+        anim.setEndValue(target)
+        curve = QEasingCurve(QEasingCurve.Type.OutBack)
+        curve.setOvershoot(0.75)
+        anim.setEasingCurve(curve)
+        self._anim = anim
+        anim.start()
+
+
+class _ModalScrim(QWidget):
+    """Translucent dimmed backdrop overlay inside parent window behind modal sheets."""
+
+    def __init__(self, parent: QWidget) -> None:
+        super().__init__(parent)
+        self.setGeometry(parent.rect())
+        self._fx = QGraphicsOpacityEffect(self)
+        self._fx.setOpacity(0.0)
+        self.setGraphicsEffect(self._fx)
+        self._anim: QPropertyAnimation | None = None
+        self.show()
+        self.raise_()
+
+    def paintEvent(self, event) -> None:
+        p = QPainter(self)
+        p.fillRect(self.rect(), QColor(4, 6, 12, 148))
+        p.end()
+
+    def fade_in(self, duration_ms: int = 240) -> None:
+        if self._anim is not None:
+            self._anim.stop()
+        anim = QPropertyAnimation(self._fx, b"opacity", self)
+        anim.setDuration(max(80, int(duration_ms)))
+        anim.setStartValue(self._fx.opacity())
+        anim.setEndValue(1.0)
+        anim.setEasingCurve(QEasingCurve.Type.OutCubic)
+        self._anim = anim
+        anim.start()
+
+    def fade_out_and_destroy(self, duration_ms: int = 190) -> None:
+        if self._anim is not None:
+            self._anim.stop()
+        anim = QPropertyAnimation(self._fx, b"opacity", self)
+        anim.setDuration(max(80, int(duration_ms)))
+        anim.setStartValue(self._fx.opacity())
+        anim.setEndValue(0.0)
+        anim.setEasingCurve(QEasingCurve.Type.InCubic)
+        anim.finished.connect(self.deleteLater)
+        self._anim = anim
+        anim.start()
+
+
+class LiquidGlassDialog(QDialog):
+    """Level 3 Frameless Optical Glass modal dialog with Spring Pop + Fade open/close animations."""
+
+    def __init__(
+        self,
+        parent=None,
+        title: str = "Aura Studio",
+        show_title_bar: bool = True,
+    ) -> None:
+        super().__init__(parent)
+        self._opened_once = False
+        self._closing = False
+        self._final_result = int(QDialog.DialogCode.Rejected)
+        self._open_group: QParallelAnimationGroup | None = None
+        self._close_group: QParallelAnimationGroup | None = None
+        self._scrim: _ModalScrim | None = None
+        self._drag_offset: QPoint | None = None
+        self._end_geometry: QRect | None = None
+
+        self.setWindowTitle(title)
+        self.setWindowIcon(create_aura_logo_icon(32))
+        self.setWindowFlags(Qt.WindowType.Dialog | Qt.WindowType.FramelessWindowHint)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+        self.setStyleSheet(get_aura_qss())
+
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(6, 6, 6, 6)
+        outer.setSpacing(0)
+
+        self.shell = QFrame(self)
+        self.shell.setObjectName("ModalShell")
+        outer.addWidget(self.shell, 1)
+
+        shell_lay = QVBoxLayout(self.shell)
+        shell_lay.setContentsMargins(0, 0, 0, 0)
+        shell_lay.setSpacing(0)
+
+        self.title_bar = QFrame(self.shell)
+        self.title_bar.setObjectName("ModalTitleBar")
+        self.title_bar.setFixedHeight(42)
+        tb_lay = QHBoxLayout(self.title_bar)
+        tb_lay.setContentsMargins(18, 8, 12, 6)
+        tb_lay.setSpacing(9)
+
+        self._title_icon = QLabel()
+        self._title_icon.setFixedSize(20, 20)
+        self._title_icon.setPixmap(create_aura_logo_pixmap(20))
+        tb_lay.addWidget(self._title_icon, 0, Qt.AlignmentFlag.AlignVCenter)
+
+        self._title_lbl = QLabel(title)
+        self._title_lbl.setObjectName("ModalTitleText")
+        tb_lay.addWidget(self._title_lbl, 1, Qt.AlignmentFlag.AlignVCenter)
+
+        self._close_btn = QPushButton("✕")
+        self._close_btn.setObjectName("ModalCloseBtn")
+        self._close_btn.setFixedSize(26, 26)
+        self._close_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self._close_btn.setToolTip("Close (Esc)")
+        self._close_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._close_btn.clicked.connect(self.reject)
+        tb_lay.addWidget(self._close_btn, 0, Qt.AlignmentFlag.AlignVCenter)
+
+        self.title_bar.setVisible(show_title_bar)
+        shell_lay.addWidget(self.title_bar)
+
+        self.body_widget = QWidget(self.shell)
+        self.body_widget.setObjectName("ModalBody")
+        self.body_layout = QVBoxLayout(self.body_widget)
+        self.body_layout.setContentsMargins(20, 14, 20, 18)
+        self.body_layout.setSpacing(12)
+        shell_lay.addWidget(self.body_widget, 1)
+
+        if os.environ.get("QT_QPA_PLATFORM") != "offscreen":
+            self.setWindowOpacity(0.0)
+
+    def setWindowTitle(self, title: str) -> None:  # noqa: N802
+        super().setWindowTitle(title)
+        if hasattr(self, "_title_lbl"):
+            self._title_lbl.setText(title)
+
+    def mousePressEvent(self, event) -> None:
+        if (
+            event.button() == Qt.MouseButton.LeftButton
+            and self.title_bar.isVisible()
+            and event.position().y() <= self.title_bar.height() + 10
+        ):
+            self._drag_offset = event.globalPosition().toPoint() - self.frameGeometry().topLeft()
+            event.accept()
+            return
+        super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event) -> None:
+        if self._drag_offset is not None and (event.buttons() & Qt.MouseButton.LeftButton):
+            self.move(event.globalPosition().toPoint() - self._drag_offset)
+            event.accept()
+            return
+        super().mouseMoveEvent(event)
+
+    def mouseReleaseEvent(self, event) -> None:
+        self._drag_offset = None
+        super().mouseReleaseEvent(event)
+
+    def _compute_centered_rect(self, scale: float = 1.0, y_offset: int = 0) -> QRect:
+        from PySide6.QtWidgets import QApplication
+
+        base = self._end_geometry or self.geometry()
+        end_w = max(base.width(), self.minimumWidth())
+        end_h = max(base.height(), self.minimumHeight())
+        w = max(self.minimumWidth(), int(round(end_w * scale)))
+        h = max(self.minimumHeight(), int(round(end_h * scale)))
+
+        p_win = self.parentWidget().window() if self.parentWidget() is not None else None
+        if p_win is not None and p_win.isVisible():
+            ref = p_win.frameGeometry()
+        else:
+            scr = QApplication.primaryScreen()
+            ref = scr.availableGeometry() if scr is not None else QRect(0, 0, 1280, 720)
+
+        x = ref.x() + (ref.width() - w) // 2
+        y = ref.y() + (ref.height() - h) // 2 + y_offset
+        return QRect(x, y, w, h)
+
+    def _attach_scrim(self) -> None:
+        p_win = self.parentWidget().window() if self.parentWidget() is not None else None
+        if p_win is None or not p_win.isVisible():
+            return
+        if self._scrim is None:
+            self._scrim = _ModalScrim(p_win)
+        else:
+            self._scrim.setGeometry(p_win.rect())
+        self._scrim.fade_in(duration_ms=240)
+
+    def _detach_scrim(self, animated: bool = True) -> None:
+        if self._scrim is None:
+            return
+        scrim = self._scrim
+        self._scrim = None
+        if animated:
+            scrim.fade_out_and_destroy(duration_ms=190)
+        else:
+            scrim.deleteLater()
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        if self._opened_once or os.environ.get("QT_QPA_PLATFORM") == "offscreen":
+            self.setWindowOpacity(1.0)
+            return
+        self._opened_once = True
+        self._closing = False
+
+        cur_sz = self.size().expandedTo(self.sizeHint())
+        self.resize(cur_sz)
+        self._end_geometry = None
+        end_geo = self._compute_centered_rect(scale=1.0, y_offset=0)
+        self._end_geometry = end_geo
+        # Keep (w, h) fixed during slide so internal QLayouts never squeeze buttons
+        start_geo = QRect(end_geo.x(), end_geo.y() + 14, end_geo.width(), end_geo.height())
+
+        self._attach_scrim()
+        self.setGeometry(start_geo)
+        self.setWindowOpacity(0.0)
+
+        group = QParallelAnimationGroup(self)
+        fade = QPropertyAnimation(self, b"windowOpacity", group)
+        fade.setDuration(250)
+        fade.setStartValue(0.0)
+        fade.setEndValue(1.0)
+        fade.setEasingCurve(QEasingCurve.Type.OutCubic)
+
+        geo = QPropertyAnimation(self, b"geometry", group)
+        geo.setDuration(280)
+        geo.setStartValue(start_geo)
+        geo.setEndValue(end_geo)
+        curve = QEasingCurve(QEasingCurve.Type.OutBack)
+        curve.setOvershoot(1.05)
+        geo.setEasingCurve(curve)
+
+        group.addAnimation(fade)
+        group.addAnimation(geo)
+
+        def _on_opened() -> None:
+            self._open_group = None
+            if not self._closing:
+                self.setWindowOpacity(1.0)
+                self.setGeometry(end_geo)
+
+        self._open_group = group
+        group.finished.connect(_on_opened)
+        group.start()
+
+    def done(self, r: int) -> None:
+        if self._closing:
+            return
+        self._final_result = int(r)
+        self.setResult(self._final_result)
+        if not self.isVisible() or os.environ.get("QT_QPA_PLATFORM") == "offscreen":
+            self._detach_scrim(animated=False)
+            super().done(self._final_result)
+            return
+
+        self._closing = True
+        if self._open_group is not None:
+            self._open_group.stop()
+            self._open_group = None
+
+        self._detach_scrim(animated=True)
+
+        start_geo = self.geometry()
+        end_geo = QRect(
+            start_geo.x(),
+            start_geo.y() + 10,
+            start_geo.width(),
+            start_geo.height(),
+        )
+
+        group = QParallelAnimationGroup(self)
+        fade = QPropertyAnimation(self, b"windowOpacity", group)
+        fade.setDuration(195)
+        fade.setStartValue(self.windowOpacity())
+        fade.setEndValue(0.0)
+        fade.setEasingCurve(QEasingCurve.Type.InCubic)
+
+        geo = QPropertyAnimation(self, b"geometry", group)
+        geo.setDuration(195)
+        geo.setStartValue(start_geo)
+        geo.setEndValue(end_geo)
+        geo.setEasingCurve(QEasingCurve.Type.InCubic)
+
+        group.addAnimation(fade)
+        group.addAnimation(geo)
+
+        def _finish_close() -> None:
+            self._close_group = None
+            super(LiquidGlassDialog, self).done(self._final_result)
+
+        self._close_group = group
+        group.finished.connect(_finish_close)
+        group.start()
+
+    def closeEvent(self, event) -> None:
+        if (
+            self.isVisible()
+            and not self._closing
+            and os.environ.get("QT_QPA_PLATFORM") != "offscreen"
+        ):
+            event.ignore()
+            self.reject()
+            return
+        self._detach_scrim(animated=False)
+        super().closeEvent(event)
 
 class OpticalSlider(QSlider):
     """OpticalSlider: recessed optical track, cobalt glow fill, and glass thumb."""
@@ -883,19 +1526,15 @@ def build_glass_message_dialog(
     confirm_role: str = "AccentBtn",
     cancel_text: str | None = None,
 ):
-    """Build a Dark Optical Liquid Glass modal dialog for confirmations and alerts."""
-    from PySide6.QtWidgets import QDialog, QFrame, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout
+    """Build a Level 3 Frameless Optical Liquid Glass modal dialog for confirmations and alerts."""
+    from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout
 
     glyph, bg_rgba, fg_hex, border_rgba = _GLASS_TONES.get(tone, _GLASS_TONES["info"])
 
-    dlg = QDialog(parent)
-    dlg.setWindowTitle(title)
-    dlg.setWindowIcon(create_aura_logo_icon(32))
-    dlg.setMinimumWidth(420)
-    dlg.setStyleSheet(get_aura_qss())
+    dlg = LiquidGlassDialog(parent=parent, title=title)
+    dlg.setMinimumWidth(430)
 
-    lay = QVBoxLayout(dlg)
-    lay.setContentsMargins(20, 18, 20, 16)
+    lay = dlg.body_layout
     lay.setSpacing(12)
 
     hdr = QHBoxLayout()
@@ -939,6 +1578,7 @@ def build_glass_message_dialog(
     foot = QHBoxLayout()
     foot.setSpacing(10)
     foot.addStretch()
+    cancel_btn = None
     if cancel_text:
         cancel_btn = QPushButton(cancel_text)
         cancel_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
@@ -956,7 +1596,6 @@ def build_glass_message_dialog(
     foot.addWidget(confirm_btn)
     lay.addLayout(foot)
 
-    apply_expo_reveal(dlg, duration_ms=260)
     return dlg
 
 
@@ -993,33 +1632,14 @@ def prompt_glass_text(
     text: str = "",
     confirm_text: str = "Save",
 ) -> tuple[str, bool]:
-    """Display a Dark Optical Liquid Glass text prompt modal and return (value, accepted)."""
+    """Display a Level 3 Frameless Optical Liquid Glass text prompt modal."""
     from PySide6.QtWidgets import QDialog, QFrame, QHBoxLayout, QLabel, QLineEdit, QPushButton, QSizePolicy, QVBoxLayout
 
-    dlg = QDialog(parent)
-    dlg.setWindowTitle(title)
-    dlg.setWindowIcon(create_aura_logo_icon(32))
-    dlg.setMinimumWidth(400)
-    dlg.setStyleSheet(get_aura_qss())
+    dlg = LiquidGlassDialog(parent=parent, title=title)
+    dlg.setMinimumWidth(420)
 
-    lay = QVBoxLayout(dlg)
-    lay.setContentsMargins(20, 18, 20, 16)
+    lay = dlg.body_layout
     lay.setSpacing(12)
-
-    hdr = QHBoxLayout()
-    hdr.setSpacing(12)
-    logo = QLabel()
-    logo.setFixedSize(36, 36)
-    logo.setAlignment(Qt.AlignmentFlag.AlignCenter)
-    logo.setPixmap(create_aura_logo_pixmap(34))
-    hdr.addWidget(logo, 0, Qt.AlignmentFlag.AlignVCenter)
-
-    t_lbl = QLabel(title)
-    t_lbl.setObjectName("Title")
-    t_lbl.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
-    hdr.addWidget(t_lbl, 0, Qt.AlignmentFlag.AlignVCenter)
-    hdr.addStretch()
-    lay.addLayout(hdr)
 
     card = QFrame()
     card.setObjectName("SubCard")
@@ -1050,7 +1670,6 @@ def prompt_glass_text(
     foot.addWidget(ok_btn)
     lay.addLayout(foot)
 
-    apply_expo_reveal(dlg, duration_ms=260)
     edit.setFocus()
     accepted = dlg.exec() == QDialog.DialogCode.Accepted
     return edit.text(), accepted
@@ -1072,10 +1691,16 @@ class LiquidComboBox(QComboBox):
 
     def showPopup(self) -> None:
         try:
-            self.view().window().setFixedWidth(self.width())
+            popup_win = self.view().window()
+            popup_win.setFixedWidth(self.width())
         except Exception:
-            pass
+            popup_win = None
         super().showPopup()
+        if popup_win is not None and os.environ.get("QT_QPA_PLATFORM") != "offscreen":
+            try:
+                apply_expo_reveal(popup_win, duration_ms=150)
+            except Exception:
+                pass
 
     def hidePopup(self) -> None:
         super().hidePopup()

@@ -106,6 +106,18 @@ _TRIM_PATTERNS = (
     "pyside6/translations/",
     "qsvgicon.dll",
     "qsvg.dll",
+    "qdirect2d.dll",
+    "qtiff.dll",
+    "pythonwin\\",
+    "pythonwin/",
+    "win32ui.pyd",
+    "numpy\\",
+    "numpy/",
+    "numpy.libs\\",
+    "numpy.libs/",
+    "pil\\",
+    "pil/",
+    "_avif",
 )
 
 
@@ -173,7 +185,7 @@ coll = COLLECT(
     spec_text = f"""# -*- mode: python ; coding: utf-8 -*-
 from PyInstaller.utils.hooks import collect_submodules
 
-hiddenimports = ['win32com.client', 'pythoncom', 'hid', 'pyaudiowpatch', 'PIL']
+hiddenimports = ['win32com.client', 'pythoncom', 'hid', 'pyaudiowpatch']
 hiddenimports += collect_submodules('pynput')
 
 _TRIM = {trim_repr}
@@ -198,6 +210,11 @@ a = Analysis(
         'PySide6.QtSvgWidgets',
         'PySide6.QtOpenGL',
         'PySide6.QtOpenGLWidgets',
+        'numpy',
+        'PIL',
+        'Pillow',
+        'pythonwin',
+        'win32ui',
     ],
     noarchive=False,
     optimize=0,

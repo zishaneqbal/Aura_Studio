@@ -1,10 +1,8 @@
-"""Fast screen color sampling for Screen Ambilight mode using mss + numpy."""
+"""Fast screen color sampling for Screen Ambilight mode using mss."""
 
 import colorsys
 import importlib
 import time
-
-import numpy as np
 
 RGB = tuple[int, int, int]
 
@@ -50,11 +48,28 @@ class ScreenAmbilightSensor:
             monitor = self._sct.monitors[1]
             shot = self._sct.grab(monitor)
             # BGRA buffer -> downsample by stride 24 for ultra-low CPU
-            arr = np.frombuffer(shot.raw, dtype=np.uint8).reshape(shot.height, shot.width, 4)
-            sub = arr[::24, ::24, :3]  # B, G, R
-            b_mean = float(np.mean(sub[:, :, 0]))
-            g_mean = float(np.mean(sub[:, :, 1]))
-            r_mean = float(np.mean(sub[:, :, 2]))
+            w = int(shot.width)
+            h = int(shot.height)
+            raw = memoryview(shot.raw)
+            row_stride = w * 4
+            px_step = 24 * 4
+            b_sum = 0
+            g_sum = 0
+            r_sum = 0
+            count = 0
+            for y in range(0, h, 24):
+                row_off = y * row_stride
+                row_end = row_off + row_stride
+                for idx in range(row_off, row_end, px_step):
+                    b_sum += raw[idx]
+                    g_sum += raw[idx + 1]
+                    r_sum += raw[idx + 2]
+                    count += 1
+            if count <= 0:
+                return (int(self._smoothed[0]), int(self._smoothed[1]), int(self._smoothed[2]))
+            b_mean = b_sum / count
+            g_mean = g_sum / count
+            r_mean = r_sum / count
 
             # Normalize brightness so the keyboard Brightness slider (0-100%) controls intensity,
             # rather than dark-mode UIs making the keyboard look dim at 100% brightness.

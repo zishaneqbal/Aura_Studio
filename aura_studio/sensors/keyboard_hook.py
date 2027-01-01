@@ -152,22 +152,43 @@ class KeystrokeSensor:
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
+        self._state_lock = threading.Lock()
         self._last_press_time: float = 0.0
         self._key_times: dict[str, float] = {}
         self._listener = None
         self._hook_saw_event = False
         self._prev_down: dict[int, bool] = {}
-        self._running = False
+        self._stop_event: threading.Event | None = None
         self._enabled = False
         self._poll_thread: threading.Thread | None = None
+        self._stop_cleanup_thread: threading.Thread | None = None
 
     def set_active(self, enabled: bool) -> None:
-        self._enabled = enabled
+        with self._state_lock:
+            if enabled == self._enabled:
+                return
+            self._enabled = enabled
+            if enabled:
+                self._start_locked()
+            else:
+                self._stop_locked(wait=False)
 
     def start(self) -> None:
-        if not self._running:
-            self._running = True
-            self._poll_thread = threading.Thread(target=self._poll_loop, name="KeyPoll", daemon=True)
+        with self._state_lock:
+            self._start_locked()
+
+    def _start_locked(self) -> None:
+        cleanup_t = self._stop_cleanup_thread
+        if cleanup_t is not None and cleanup_t.is_alive():
+            cleanup_t.join(timeout=0.35)
+        self._stop_cleanup_thread = None
+
+        if self._stop_event is None or self._stop_event.is_set():
+            stop_ev = threading.Event()
+            self._stop_event = stop_ev
+            self._poll_thread = threading.Thread(
+                target=self._poll_loop, args=(stop_ev,), name="KeyPoll", daemon=True
+            )
             self._poll_thread.start()
 
         if self._listener is not None:
@@ -216,25 +237,49 @@ class KeystrokeSensor:
             self._listener = None
 
     def stop(self) -> None:
-        self._running = False
-        if self._poll_thread and self._poll_thread.is_alive():
-            self._poll_thread.join(timeout=0.5)
-        self._poll_thread = None
-        if self._listener is not None:
-            try:
-                self._listener.stop()
-            except Exception:
-                pass
-            self._listener = None
-        self._hook_saw_event = False
+        with self._state_lock:
+            self._enabled = False
+            thread = self._stop_locked(wait=True)
+        if thread and thread.is_alive():
+            thread.join(timeout=0.5)
 
-    def _poll_loop(self) -> None:
-        while self._running:
-            if not self._enabled:
-                time.sleep(0.15)
-                continue
+    def _stop_locked(self, wait: bool) -> threading.Thread | None:
+        if self._stop_event is not None:
+            self._stop_event.set()
+            self._stop_event = None
+        thread = self._poll_thread
+        if not wait:
+            self._poll_thread = None
+        listener = self._listener
+        self._listener = None
+        self._hook_saw_event = False
+        if listener is not None:
+            if wait:
+                try:
+                    listener.stop()
+                except Exception:
+                    pass
+            else:
+                def _stop_async() -> None:
+                    try:
+                        listener.stop()
+                    except Exception:
+                        pass
+
+                t = threading.Thread(target=_stop_async, daemon=True)
+                self._stop_cleanup_thread = t
+                t.start()
+        with self._lock:
+            self._key_times.clear()
+            self._prev_down.clear()
+            self._last_press_time = 0.0
+        return thread
+
+    def _poll_loop(self, stop_ev: threading.Event) -> None:
+        while not stop_ev.is_set() and self._enabled:
             self._poll_win32_keys(time.monotonic())
-            time.sleep(0.01)
+            if stop_ev.wait(0.01):
+                break
 
     def _poll_win32_keys(self, now: float) -> None:
         """Poll Win32 GetAsyncKeyState across all Windows apps."""

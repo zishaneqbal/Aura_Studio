@@ -23,10 +23,10 @@ class AuraTrayIcon(QSystemTrayIcon):
         on_toggle_lights: Callable[[], None] | None = None,
         active_profile: str = "",
         brightness: int = 3,
+        mode: str = "",
         parent=None,
     ) -> None:
         super().__init__(create_tray_icon_pixmap(), parent)
-        self.setToolTip("Aura Studio - Universal RGB Controller")
 
         self._on_show = on_show
         self._on_select_profile = on_select_profile
@@ -35,23 +35,33 @@ class AuraTrayIcon(QSystemTrayIcon):
         self._on_toggle_lights = on_toggle_lights
         self._profiles: list[str] = list(profiles)
         self._active_profile: str = active_profile
-        self._brightness: int = int(brightness)
+        self._brightness: int = max(0, min(3, int(brightness)))
+        self._mode: str = mode
 
         self._menu = QMenu()
         self._menu.setStyleSheet(get_aura_qss())
         self.activated.connect(self._on_activated)
-        self.rebuild_menu(profiles, active_profile, brightness)
+        self.rebuild_menu(profiles, active_profile, brightness, mode)
         self.setContextMenu(self._menu)
 
     def _on_activated(self, reason: QSystemTrayIcon.ActivationReason) -> None:
         if reason in (QSystemTrayIcon.ActivationReason.Trigger, QSystemTrayIcon.ActivationReason.DoubleClick):
             self._on_show()
 
+    def _update_tooltip(self) -> None:
+        bright_lbl = ("Off", "Low", "Mid", "Full")[self._brightness]
+        parts = [self._active_profile or "Default"]
+        if self._mode:
+            parts.append(self._mode)
+        parts.append(bright_lbl)
+        self.setToolTip(f"Aura Studio - {' | '.join(parts)}")
+
     def update_state(
         self,
         profiles: list[str] | None = None,
         active_profile: str | None = None,
         brightness: int | None = None,
+        mode: str | None = None,
     ) -> None:
         if profiles is not None:
             self._profiles = list(profiles)
@@ -59,19 +69,25 @@ class AuraTrayIcon(QSystemTrayIcon):
             self._active_profile = active_profile
         if brightness is not None:
             self._brightness = max(0, min(3, int(brightness)))
-        self.rebuild_menu(self._profiles, self._active_profile, self._brightness)
+        if mode is not None:
+            self._mode = mode
+        self.rebuild_menu(self._profiles, self._active_profile, self._brightness, self._mode)
 
     def rebuild_menu(
         self,
         profiles: list[str],
         active_profile: str | None = None,
         brightness: int | None = None,
+        mode: str | None = None,
     ) -> None:
         self._profiles = list(profiles)
         if active_profile is not None:
             self._active_profile = active_profile
         if brightness is not None:
             self._brightness = max(0, min(3, int(brightness)))
+        if mode is not None:
+            self._mode = mode
+        self._update_tooltip()
 
         self._menu.clear()
 
