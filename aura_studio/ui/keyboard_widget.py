@@ -249,8 +249,8 @@ class KeyboardWidget(QWidget):
 
         painter.setFont(self._key_font)
         scale = self._brightness
-        border_alpha = 65 + int(190 * scale)
-        text_alpha = 115 + int(140 * scale)
+        border_alpha = min(255, 75 + int(180 * scale))
+        text_alpha = min(255, 130 + int(125 * scale))
         now = time.monotonic() if (self._click_ripples or self._sweep_start > 0.0) else 0.0
         sweep_pos = -1.0
         sweep_fade = 0.0
@@ -278,27 +278,42 @@ class KeyboardWidget(QWidget):
                 sweep_lvl = band * sweep_fade
 
             is_hovered = self._per_key_editable and key_name == self._hovered_key
-            glow_r = min(255, int(max(38, r) + sr * 0.45 * sweep_lvl))
-            glow_g = min(255, int(max(44, g) + sg * 0.45 * sweep_lvl))
-            glow_b = min(255, int(max(58, b) + sb * 0.45 * sweep_lvl))
+            glow_r = min(255, int(max(44, r) + sr * 0.45 * sweep_lvl))
+            glow_g = min(255, int(max(50, g) + sg * 0.45 * sweep_lvl))
+            glow_b = min(255, int(max(64, b) + sb * 0.45 * sweep_lvl))
             glow = QColor(glow_r, glow_g, glow_b, min(255, border_alpha + int(110 * sweep_lvl)))
-            fill = QColor(
-                min(255, 18 + int(r * 0.45) + int(sr * 0.24 * sweep_lvl)),
-                min(255, 21 + int(g * 0.45) + int(sg * 0.24 * sweep_lvl)),
-                min(255, 30 + int(b * 0.45) + int(sb * 0.26 * sweep_lvl)),
-                215,
+
+            # Translucent Optical Liquid Glass keycap gradient (frosted top -> deep glass body)
+            key_grad = QLinearGradient(rect.left(), rect.top(), rect.left(), rect.bottom())
+            key_grad.setColorAt(
+                0.0,
+                QColor(
+                    min(255, 36 + int(r * 0.56) + int(sr * 0.28 * sweep_lvl)),
+                    min(255, 42 + int(g * 0.56) + int(sg * 0.28 * sweep_lvl)),
+                    min(255, 56 + int(b * 0.56) + int(sb * 0.30 * sweep_lvl)),
+                    195,
+                ),
             )
-            painter.setBrush(fill)
+            key_grad.setColorAt(
+                1.0,
+                QColor(
+                    min(255, 12 + int(r * 0.36) + int(sr * 0.16 * sweep_lvl)),
+                    min(255, 15 + int(g * 0.36) + int(sg * 0.16 * sweep_lvl)),
+                    min(255, 22 + int(b * 0.36) + int(sb * 0.18 * sweep_lvl)),
+                    218,
+                ),
+            )
+            painter.setBrush(key_grad)
             if is_hovered:
                 painter.setPen(QPen(QColor(225, 240, 255, 235), 1.9))
             elif sweep_lvl > 0.08:
-                painter.setPen(QPen(glow, 1.35 + 0.55 * sweep_lvl))
+                painter.setPen(QPen(glow, 1.55 + 0.55 * sweep_lvl))
             else:
-                painter.setPen(QPen(glow, 1.35))
+                painter.setPen(QPen(glow, 1.45 + 0.20 * scale))
             painter.drawRoundedRect(rect, 6, 6)
-            # Subtle top glass specular highlight on each keycap
-            spec_a = 78 if is_hovered else min(210, 42 + int(45 * scale) + int(115 * sweep_lvl))
-            painter.setPen(QPen(QColor(255, 255, 255, spec_a), 1.0))
+            # Crisp top glass specular highlight on each keycap
+            spec_a = 95 if is_hovered else min(230, 56 + int(75 * scale) + int(115 * sweep_lvl))
+            painter.setPen(QPen(QColor(255, 255, 255, spec_a), 1.1))
             painter.drawLine(
                 int(rect.left() + 4),
                 int(rect.top() + 1),

@@ -178,14 +178,9 @@ QLabel#ModalTitleText {
 }
 
 QPushButton#ModalCloseBtn {
-    background: rgba(255, 255, 255, 14);
-    color: #C6CBD6;
-    border: 1px solid rgba(255, 255, 255, 32);
-    border-top: 1px solid rgba(255, 255, 255, 72);
-    border-radius: 13px;
+    background: transparent;
+    border: none;
     padding: 0px;
-    font-size: 13px;
-    font-weight: 700;
 }
 
 QPushButton#ModalCloseBtn:hover {
@@ -382,34 +377,34 @@ QPushButton#UpdateReadyBtn:disabled {
     border: 1px solid rgba(52, 211, 153, 75);
 }
 
-/* Refractive Cobalt CTA (#2563EB) */
+/* Refractive Cobalt CTA (#2563EB) - Clean 3D Liquid Pill */
 QPushButton#AccentBtn {
     background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
-        stop:0 #3B82F6,
-        stop:0.45 #2563EB,
-        stop:1 #1D4ED8);
+        stop:0 #60A5FA,
+        stop:0.18 #3B82F6,
+        stop:0.58 #2563EB,
+        stop:1 #1E40AF);
     color: #FFFFFF;
-    border: 1px solid rgba(59, 130, 246, 185);
-    border-top: 1.5px solid rgba(147, 197, 253, 220);
+    border: 1px solid rgba(96, 165, 250, 200);
+    border-radius: 16px;
     font-weight: 700;
 }
 
 QPushButton#AccentBtn:hover {
     background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
-        stop:0 #60A5FA,
-        stop:0.5 #3B82F6,
-        stop:1 #2563EB);
-    border: 1.5px solid rgba(147, 197, 253, 235);
-    border-top: 1.5px solid #FFFFFF;
+        stop:0 #93C5FD,
+        stop:0.20 #60A5FA,
+        stop:0.60 #3B82F6,
+        stop:1 #1D4ED8);
+    border: 1px solid rgba(191, 219, 254, 235);
 }
 
 QPushButton#AccentBtn:pressed {
     background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
-        stop:0 #1D4ED8,
-        stop:0.5 #1E40AF,
-        stop:1 #1E3A8A);
-    border: 1.5px solid rgba(59, 130, 246, 200);
-    border-top: 1px solid rgba(30, 58, 138, 220);
+        stop:0 #1E3A8A,
+        stop:0.45 #1E40AF,
+        stop:1 #2563EB);
+    border: 1px solid rgba(59, 130, 246, 205);
 }
 
 QPushButton:disabled {
@@ -1179,12 +1174,8 @@ class LiquidGlassDialog(QDialog):
         self._title_lbl.setObjectName("ModalTitleText")
         tb_lay.addWidget(self._title_lbl, 1, Qt.AlignmentFlag.AlignVCenter)
 
-        self._close_btn = QPushButton("✕")
+        self._close_btn = _OpticalCloseButton(self.title_bar)
         self._close_btn.setObjectName("ModalCloseBtn")
-        self._close_btn.setFixedSize(26, 26)
-        self._close_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        self._close_btn.setToolTip("Close (Esc)")
-        self._close_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self._close_btn.clicked.connect(self.reject)
         tb_lay.addWidget(self._close_btn, 0, Qt.AlignmentFlag.AlignVCenter)
 
@@ -1462,6 +1453,60 @@ class OpticalSlider(QSlider):
         p.setBrush(thumb_grad)
         p.setPen(QPen(QColor("#93C5FD" if self._hovered else "#FFFFFF"), 1.4))
         p.drawEllipse(QPointF(cx, cy), r, r)
+        p.end()
+
+
+class _OpticalCloseButton(QPushButton):
+    """Circular Optical Glass close button with mathematically centered vector X."""
+
+    def __init__(self, parent=None) -> None:
+        super().__init__("", parent)
+        self._hovered = False
+        self.setFixedSize(26, 26)
+        self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setToolTip("Close (Esc)")
+
+    def enterEvent(self, event) -> None:
+        self._hovered = True
+        self.update()
+        super().enterEvent(event)
+
+    def leaveEvent(self, event) -> None:
+        self._hovered = False
+        self.update()
+        super().leaveEvent(event)
+
+    def paintEvent(self, event) -> None:
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        w = float(self.width())
+        h = float(self.height())
+        r = QRectF(0.75, 0.75, w - 1.5, h - 1.5)
+
+        if self.isDown():
+            bg = QColor(225, 29, 72, 145)
+            rim = QColor(244, 63, 94, 235)
+            fg = QColor("#FFFFFF")
+        elif self._hovered:
+            bg = QColor(244, 63, 94, 78)
+            rim = QColor(244, 63, 94, 175)
+            fg = QColor("#FFFFFF")
+        else:
+            bg = QColor(255, 255, 255, 14)
+            rim = QColor(255, 255, 255, 58)
+            fg = QColor("#DCE4F2")
+
+        p.setBrush(bg)
+        p.setPen(QPen(rim, 1.1))
+        p.drawEllipse(r)
+
+        cx = w * 0.5
+        cy = h * 0.5
+        arm = 4.2
+        p.setPen(QPen(fg, 1.75, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+        p.drawLine(QPointF(cx - arm, cy - arm), QPointF(cx + arm, cy + arm))
+        p.drawLine(QPointF(cx + arm, cy - arm), QPointF(cx - arm, cy + arm))
         p.end()
 
 
